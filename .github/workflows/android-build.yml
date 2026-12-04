@@ -34,20 +34,33 @@ jobs:
       - name: Setup Android SDK & Accept Licenses
         shell: bash
         run: |
-          set -e
+          set +o pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          if [ ! -d "$SDK_ROOT" ]; then
-            SDK_ROOT="$HOME/android-sdk"
-            mkdir -p "$SDK_ROOT"
-          fi
+          mkdir -p "$SDK_ROOT/licenses" "$SDK_ROOT/cmdline-tools"
 
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-          SDKMANAGER=$(find "$SDK_ROOT" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)
+          # Pre-populate standard Android SDK license hashes so Gradle & sdkmanager never block
+          printf '%s\n' \
+            "24333f8a63b6825ea9c5514f83c2829b004d1fee" \
+            "8933bad161af4178b1185d1a37fbf41ea5269c55" \
+            "d56f5187479451eabf01fb78af6dfcb131a6481e" > "$SDK_ROOT/licenses/android-sdk-license"
+          printf '%s\n' \
+            "84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_ROOT/licenses/android-sdk-preview-license"
+
+          # Always use modern cmdline-tools sdkmanager (never legacy tools/bin/sdkmanager)
+          SDKMANAGER=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)
+          fi
+
           if [ -z "$SDKMANAGER" ]; then
-            mkdir -p "$SDK_ROOT/cmdline-tools"
-            curl -sSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
+            echo "Downloading Android command-line tools..."
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
+            rm -rf /tmp/cmdline-extract
             unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-extract
             rm -rf "$SDK_ROOT/cmdline-tools/latest"
             mv /tmp/cmdline-extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
@@ -59,21 +72,48 @@ jobs:
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
-          mkdir -p "$SDK_ROOT/licenses"
+          echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
 
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+            "cmdline-tools;latest" \
             "platform-tools" \
             "build-tools;36.0.0" \
-            "platforms;android-36" || true
+            "platforms;android-36"
 
+          # Refresh sdkmanager path if cmdline-tools;latest was updated
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          # Install minor API 36.1 platform if published separately on repository
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36.1" || true
+
+          echo "Installed Android SDK platforms:"
+          ls -la "$SDK_ROOT/platforms" || true
+
+      - name: Cache Robolectric Android Runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-16
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      - name: Prepare Gradle Wrapper permissions
-        run: chmod +x ./gradlew
+      - name: Select Gradle Runner
+        id: gradle_cmd
+        shell: bash
+        run: |
+          if [ -f "./gradlew" ] && [ -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            sed -i 's/\r$//' ./gradlew
+            chmod +x ./gradlew
+            echo "cmd=./gradlew" >> "$GITHUB_OUTPUT"
+          else
+            echo "cmd=gradle" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Resolve Release Tag from App Version
         id: meta
@@ -134,16 +174,16 @@ jobs:
           fi
 
       - name: Run Unit & Robolectric Tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:testDebugUnitTest --no-daemon
 
       - name: Run Android Lint
-        run: ./gradlew :app:lintDebug --no-daemon
+        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:lintDebug --no-daemon
 
       - name: Build Signed Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:assembleDebug --no-daemon
 
       - name: Build Signed Release APK
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:assembleRelease --no-daemon
 
       - name: Package & Verify Downloadable APKs
         run: |
@@ -166,7 +206,6 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
           name: Gendev Keyboard ${{ steps.meta.outputs.release_tag }}
-          target_commitish: ${{ github.sha }}
           files: |
             artifacts/gendev-keyboard-release.apk
             artifacts/gendev-keyboard-debug.apk
