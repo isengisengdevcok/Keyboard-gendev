@@ -1,0 +1,6 @@
+{
+  "name": "Gendev Keyboard",
+  "description": "Keyboard Android modern berbasis InputMethodService dengan dukungan Bahasa Indonesia & Inggris, prediksi lokal, clipboard manager, tema Material 3 ungu, dan privasi penuh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

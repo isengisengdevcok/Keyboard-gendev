@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gendev Keyboard</string>
+    <string name="ime_name">Gendev Keyboard</string>
+    <string name="subtype_indonesian">Bahasa Indonesia</string>
+    <string name="subtype_english">English (US)</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Beranda</string>
+    <string name="nav_appearance">Tampilan</string>
+    <string name="nav_typing">Ketikan</string>
+    <string name="nav_privacy">Privasi</string>
+
+    <!-- Setup & Status -->
+    <string name="action_enable_keyboard">Aktifkan Keyboard</string>
+    <string name="action_select_keyboard">Pilih Keyboard</string>
+    <string name="action_try_keyboard">Coba Keyboard</string>
+    <string name="status_active_title">Gendev Keyboard Aktif</string>
+    <string name="status_enabled_only_title">Diaktifkan — Belum Dipilih</string>
+    <string name="status_disabled_title">Belum Diaktifkan</string>
+
+    <!-- Accessibility / Content Descriptions -->
+    <string name="cd_gendev_logo">Logo Gendev Keyboard</string>
+    <string name="cd_shift">Tombol Shift</string>
+    <string name="cd_backspace">Hapus Karakter</string>
+    <string name="cd_enter">Kirim atau Baris Baru</string>
+    <string name="cd_emoji">Pemilih Emoji</string>
+    <string name="cd_clipboard">Manajer Clipboard</string>
+    <string name="cd_language">Ganti Bahasa</string>
+    <string name="cd_settings">Pengaturan Keyboard</string>
+    <string name="cd_voice">Dikte Suara</string>
+    <string name="cd_one_handed">Mode Satu Tangan</string>
+    <string name="cd_text_edit">Alat Seleksi dan Edit Teks</string>
+</resources>
