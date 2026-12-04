@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -41,6 +42,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.gendev.keyboard.ui.components.LocalNeonBorderConfig
+import com.gendev.keyboard.ui.components.NeonBorderConfig
 
 sealed class AppDestination(
     val route: String,
@@ -96,6 +99,18 @@ fun GendevAppShell(
     val currentDestination = backStackEntry?.destination
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val neonConfig = remember(
+        settings.neonBorderEnabled,
+        settings.neonBorderStyle,
+        settings.neonBorderSpeed
+    ) {
+        NeonBorderConfig(
+            enabled = settings.neonBorderEnabled,
+            style = settings.neonBorderStyle,
+            speed = settings.neonBorderSpeed
+        )
+    }
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage
@@ -109,6 +124,7 @@ fun GendevAppShell(
         currentDestination?.hierarchy?.any { it.route == dest.route } == true
     } ?: AppDestination.Home
 
+    CompositionLocalProvider(LocalNeonBorderConfig provides neonConfig) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
@@ -212,5 +228,6 @@ fun GendevAppShell(
                 }
             }
         }
+    }
     }
 }

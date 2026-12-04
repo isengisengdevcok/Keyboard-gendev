@@ -117,6 +117,81 @@ enum class VibrationStrength(
     }
 }
 
+enum class NeonBorderStyle(
+    val id: String,
+    val label: String,
+    val colorHexes: List<Long>
+) {
+    GOOGLE_AI(
+        id = "google_ai",
+        label = "Aurora AI",
+        colorHexes = listOf(
+            0xFF4285F4,
+            0xFF7B61FF,
+            0xFFC850C0,
+            0xFFFF5E7E,
+            0xFFFBBC05,
+            0xFF00E5FF,
+            0xFF4285F4
+        )
+    ),
+    CYBER_RAINBOW(
+        id = "cyber_rainbow",
+        label = "Pelangi RGB",
+        colorHexes = listOf(
+            0xFF00F5FF,
+            0xFF6C5CE7,
+            0xFFFF0080,
+            0xFFFF8C00,
+            0xFF39FF14,
+            0xFF00F5FF
+        )
+    ),
+    PURPLE_AURORA(
+        id = "purple_aurora",
+        label = "Aurora Ungu",
+        colorHexes = listOf(
+            0xFF7C4DFF,
+            0xFFE040FB,
+            0xFF18FFFF,
+            0xFF536DFE,
+            0xFFB388FF,
+            0xFF7C4DFF
+        )
+    ),
+    SUNSET_GLOW(
+        id = "sunset_glow",
+        label = "Senja Neon",
+        colorHexes = listOf(
+            0xFFFF2E93,
+            0xFFFF6B35,
+            0xFFFFD600,
+            0xFF9D4EDD,
+            0xFFFF2E93
+        )
+    );
+
+    companion object {
+        fun fromId(id: String?): NeonBorderStyle =
+            entries.firstOrNull { it.id == id } ?: GOOGLE_AI
+    }
+}
+
+enum class NeonBorderSpeed(
+    val id: String,
+    val label: String,
+    val durationMs: Int
+) {
+    SLOW("slow", "Pelan", 5600),
+    NORMAL("normal", "Normal", 3400),
+    FAST("fast", "Cepat", 1900);
+
+    companion object {
+        fun fromId(id: String?): NeonBorderSpeed =
+            entries.firstOrNull { it.id == id } ?: NORMAL
+    }
+}
+
 data class KeyboardSettings(
     val primaryLanguage: KeyboardLanguage = KeyboardLanguage.INDONESIAN,
     val themePreset: KeyboardThemePreset = KeyboardThemePreset.SYSTEM_AUTO,
@@ -127,6 +202,9 @@ data class KeyboardSettings(
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     val showNumberRow: Boolean = true,
     val showKeyPopup: Boolean = true,
+    val neonBorderEnabled: Boolean = true,
+    val neonBorderStyle: NeonBorderStyle = NeonBorderStyle.GOOGLE_AI,
+    val neonBorderSpeed: NeonBorderSpeed = NeonBorderSpeed.NORMAL,
     val hapticEnabled: Boolean = true,
     val vibrationStrength: VibrationStrength = VibrationStrength.MEDIUM,
     val soundEnabled: Boolean = false,

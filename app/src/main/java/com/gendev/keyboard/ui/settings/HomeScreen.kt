@@ -86,6 +86,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
+import com.gendev.keyboard.ui.components.LocalNeonBorderConfig
+import com.gendev.keyboard.ui.components.appCardNeonBorder
 import com.gendev.keyboard.ui.keyboard.GendevKeyboardView
 import kotlinx.coroutines.launch
 
@@ -127,7 +129,8 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 680.dp),
+                    .widthIn(max = 680.dp)
+                    .appCardNeonBorder(cornerRadius = 24.dp, strokeWidth = 2.2.dp),
                 shape = RoundedCornerShape(24.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
@@ -238,13 +241,18 @@ fun HomeScreen(
 
         // Interactive Test Area + Live Shared Keyboard Preview
         item {
+            val neonEnabled = LocalNeonBorderConfig.current.enabled
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 680.dp),
+                    .widthIn(max = 680.dp)
+                    .appCardNeonBorder(cornerRadius = 24.dp, strokeWidth = 2.dp),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                border = if (neonEnabled) null else BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                )
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -392,13 +400,14 @@ fun HomeScreen(
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             tonalElevation = 2.dp,
-                            border = BorderStroke(
+                            border = if (neonEnabled) null else BorderStroke(
                                 1.dp,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
+                                .appCardNeonBorder(cornerRadius = 18.dp, strokeWidth = 2.2.dp)
                         ) {
                             GendevKeyboardView(
                                 uiState = previewUiState,
@@ -448,7 +457,7 @@ private fun ActivationStatusCard(
     }
 
     Card(
-        modifier = modifier,
+        modifier = modifier.appCardNeonBorder(cornerRadius = 24.dp, strokeWidth = 2.dp),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor)
     ) {

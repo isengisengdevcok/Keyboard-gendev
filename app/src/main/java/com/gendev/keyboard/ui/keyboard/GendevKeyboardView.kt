@@ -57,6 +57,7 @@ import com.gendev.keyboard.ime.ShiftState
 import com.gendev.keyboard.model.KeySizePreset
 import com.gendev.keyboard.model.KeyboardSettings
 import com.gendev.keyboard.model.OneHandedMode
+import com.gendev.keyboard.ui.components.animatedNeonBorder
 import kotlin.math.roundToInt
 
 private val NUMBER_ROW = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
@@ -106,6 +107,20 @@ fun GendevKeyboardView(
         .fillMaxWidth()
         .background(palette.background)
         .then(if (!isPreviewMode) Modifier.navigationBarsPadding() else Modifier)
+        .then(
+            if (!isPreviewMode && settings.neonBorderEnabled) {
+                Modifier.animatedNeonBorder(
+                    enabled = true,
+                    style = settings.neonBorderStyle,
+                    speed = settings.neonBorderSpeed,
+                    cornerRadius = 12.dp,
+                    strokeWidth = 2.2.dp,
+                    glowAlpha = 0.30f
+                )
+            } else {
+                Modifier
+            }
+        )
         .onGloballyPositioned { coords ->
             rootOriginInRoot = coords.positionInRoot()
             rootWidthPx = coords.size.width.toFloat()

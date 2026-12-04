@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,7 +45,11 @@ import com.gendev.keyboard.model.KeySizePreset
 import com.gendev.keyboard.model.KeyboardAccentColor
 import com.gendev.keyboard.model.KeyboardHeightPreset
 import com.gendev.keyboard.model.KeyboardThemePreset
+import com.gendev.keyboard.model.NeonBorderSpeed
+import com.gendev.keyboard.model.NeonBorderStyle
 import com.gendev.keyboard.model.OneHandedMode
+import com.gendev.keyboard.ui.components.LocalNeonBorderConfig
+import com.gendev.keyboard.ui.components.appCardNeonBorder
 import com.gendev.keyboard.ui.keyboard.GendevKeyboardView
 import kotlin.math.roundToInt
 
@@ -80,13 +85,14 @@ fun AppearanceScreen(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     tonalElevation = 2.dp,
-                    border = BorderStroke(
+                    border = if (settings.neonBorderEnabled) null else BorderStroke(
                         1.dp,
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
+                        .appCardNeonBorder(cornerRadius = 18.dp, strokeWidth = 2.2.dp)
                 ) {
                     GendevKeyboardView(
                         uiState = previewUiState,
@@ -203,6 +209,67 @@ fun AppearanceScreen(
             }
         }
 
+        // Animated Running Rainbow Neon Border Settings
+        item {
+            SettingsSectionCard(
+                title = "Border Neon Berjalan",
+                subtitle = "Efek cahaya neon warna-warni yang mengalir di tepi kotak aplikasi & keyboard"
+            ) {
+                SettingSwitchRow(
+                    title = "Aktifkan Border Neon Warna-warni",
+                    subtitle = "Tampilkan garis cahaya berjalan halus di sekeliling tepi kartu & keyboard",
+                    checked = settings.neonBorderEnabled,
+                    onCheckedChange = { viewModel.setNeonBorderEnabled(it) }
+                )
+
+                if (settings.neonBorderEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Palet Warna Neon", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NeonBorderStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = settings.neonBorderStyle == style,
+                                onClick = { viewModel.setNeonBorderStyle(style) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.sweepGradient(
+                                                    style.colorHexes.map { Color(it) }
+                                                )
+                                            )
+                                    )
+                                },
+                                label = { Text(style.label) }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text("Kecepatan Aliran Cahaya", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NeonBorderSpeed.entries.forEach { speed ->
+                            FilterChip(
+                                selected = settings.neonBorderSpeed == speed,
+                                onClick = { viewModel.setNeonBorderSpeed(speed) },
+                                label = { Text(speed.label) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Layout, Height & Key Size
         item {
             SettingsSectionCard(
@@ -280,13 +347,18 @@ fun SettingsSectionCard(
     subtitle: String? = null,
     content: @Composable () -> Unit
 ) {
+    val neonEnabled = LocalNeonBorderConfig.current.enabled
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 680.dp),
+            .widthIn(max = 680.dp)
+            .appCardNeonBorder(cornerRadius = 22.dp, strokeWidth = 2.dp),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        border = if (neonEnabled) null else BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(

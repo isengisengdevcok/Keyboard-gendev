@@ -15,6 +15,8 @@ import com.gendev.keyboard.model.KeyboardHeightPreset
 import com.gendev.keyboard.model.KeyboardLanguage
 import com.gendev.keyboard.model.KeyboardSettings
 import com.gendev.keyboard.model.KeyboardThemePreset
+import com.gendev.keyboard.model.NeonBorderSpeed
+import com.gendev.keyboard.model.NeonBorderStyle
 import com.gendev.keyboard.model.OneHandedMode
 import com.gendev.keyboard.model.VibrationStrength
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +39,9 @@ class SettingsRepository private constructor(context: Context) {
         val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
         val SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
         val SHOW_KEY_POPUP = booleanPreferencesKey("show_key_popup")
+        val NEON_BORDER_ENABLED = booleanPreferencesKey("neon_border_enabled")
+        val NEON_BORDER_STYLE = stringPreferencesKey("neon_border_style")
+        val NEON_BORDER_SPEED = stringPreferencesKey("neon_border_speed")
         val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
         val VIBRATION_STRENGTH = stringPreferencesKey("vibration_strength")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -62,6 +67,9 @@ class SettingsRepository private constructor(context: Context) {
             oneHandedMode = OneHandedMode.fromId(prefs[Keys.ONE_HANDED_MODE]),
             showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: true,
             showKeyPopup = prefs[Keys.SHOW_KEY_POPUP] ?: true,
+            neonBorderEnabled = prefs[Keys.NEON_BORDER_ENABLED] ?: true,
+            neonBorderStyle = NeonBorderStyle.fromId(prefs[Keys.NEON_BORDER_STYLE]),
+            neonBorderSpeed = NeonBorderSpeed.fromId(prefs[Keys.NEON_BORDER_SPEED]),
             hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
             vibrationStrength = VibrationStrength.fromId(prefs[Keys.VIBRATION_STRENGTH]),
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: false,
@@ -115,6 +123,18 @@ class SettingsRepository private constructor(context: Context) {
 
     suspend fun setShowKeyPopup(enabled: Boolean) {
         dataStore.edit { it[Keys.SHOW_KEY_POPUP] = enabled }
+    }
+
+    suspend fun setNeonBorderEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.NEON_BORDER_ENABLED] = enabled }
+    }
+
+    suspend fun setNeonBorderStyle(style: NeonBorderStyle) {
+        dataStore.edit { it[Keys.NEON_BORDER_STYLE] = style.id }
+    }
+
+    suspend fun setNeonBorderSpeed(speed: NeonBorderSpeed) {
+        dataStore.edit { it[Keys.NEON_BORDER_SPEED] = speed.id }
     }
 
     suspend fun setHapticEnabled(enabled: Boolean) {

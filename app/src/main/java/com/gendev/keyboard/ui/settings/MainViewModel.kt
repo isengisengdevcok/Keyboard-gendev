@@ -24,6 +24,8 @@ import com.gendev.keyboard.model.KeyboardHeightPreset
 import com.gendev.keyboard.model.KeyboardLanguage
 import com.gendev.keyboard.model.KeyboardSettings
 import com.gendev.keyboard.model.KeyboardThemePreset
+import com.gendev.keyboard.model.NeonBorderSpeed
+import com.gendev.keyboard.model.NeonBorderStyle
 import com.gendev.keyboard.model.OneHandedMode
 import com.gendev.keyboard.model.VibrationStrength
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -207,6 +209,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setShowKeyPopup(enabled: Boolean) = viewModelScope.launch {
         settingsRepository.setShowKeyPopup(enabled)
+    }
+
+    fun setNeonBorderEnabled(enabled: Boolean) = viewModelScope.launch {
+        settingsRepository.setNeonBorderEnabled(enabled)
+    }
+
+    fun setNeonBorderStyle(style: NeonBorderStyle) = viewModelScope.launch {
+        settingsRepository.setNeonBorderStyle(style)
+    }
+
+    fun setNeonBorderSpeed(speed: NeonBorderSpeed) = viewModelScope.launch {
+        settingsRepository.setNeonBorderSpeed(speed)
     }
 
     fun setHapticEnabled(enabled: Boolean) = viewModelScope.launch {
