@@ -20,3 +20,4 @@ debug.keystore
 *.keystore
 artifacts/
 .build-outputs/
+public/assets/aistudio/

@@ -48,7 +48,6 @@ import com.gendev.keyboard.model.KeyboardThemePreset
 import com.gendev.keyboard.model.NeonBorderSpeed
 import com.gendev.keyboard.model.NeonBorderStyle
 import com.gendev.keyboard.model.OneHandedMode
-import com.gendev.keyboard.ui.components.LocalNeonBorderConfig
 import com.gendev.keyboard.ui.components.appCardNeonBorder
 import com.gendev.keyboard.ui.keyboard.GendevKeyboardView
 import kotlin.math.roundToInt
@@ -212,12 +211,12 @@ fun AppearanceScreen(
         // Animated Running Rainbow Neon Border Settings
         item {
             SettingsSectionCard(
-                title = "Border Neon Berjalan",
-                subtitle = "Efek cahaya neon warna-warni yang mengalir di tepi kotak aplikasi & keyboard"
+                title = "Border Neon Tepi Layar",
+                subtitle = "Cahaya neon warna-warni yang berjalan di tepi luar aplikasi & keyboard"
             ) {
                 SettingSwitchRow(
                     title = "Aktifkan Border Neon Warna-warni",
-                    subtitle = "Tampilkan garis cahaya berjalan halus di sekeliling tepi kartu & keyboard",
+                    subtitle = "Bingkai cahaya halus yang menyesuaikan sudut layar & tepi keyboard",
                     checked = settings.neonBorderEnabled,
                     onCheckedChange = { viewModel.setNeonBorderEnabled(it) }
                 )
@@ -347,15 +346,13 @@ fun SettingsSectionCard(
     subtitle: String? = null,
     content: @Composable () -> Unit
 ) {
-    val neonEnabled = LocalNeonBorderConfig.current.enabled
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 680.dp)
-            .appCardNeonBorder(cornerRadius = 22.dp, strokeWidth = 2.dp),
+            .widthIn(max = 680.dp),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = if (neonEnabled) null else BorderStroke(
+        border = BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         )

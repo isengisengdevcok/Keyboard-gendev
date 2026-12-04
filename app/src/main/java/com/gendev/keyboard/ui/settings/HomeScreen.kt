@@ -129,8 +129,7 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 680.dp)
-                    .appCardNeonBorder(cornerRadius = 24.dp, strokeWidth = 2.2.dp),
+                    .widthIn(max = 680.dp),
                 shape = RoundedCornerShape(24.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
@@ -245,11 +244,10 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 680.dp)
-                    .appCardNeonBorder(cornerRadius = 24.dp, strokeWidth = 2.dp),
+                    .widthIn(max = 680.dp),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = if (neonEnabled) null else BorderStroke(
+                border = BorderStroke(
                     1.dp,
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                 )
@@ -457,7 +455,7 @@ private fun ActivationStatusCard(
     }
 
     Card(
-        modifier = modifier.appCardNeonBorder(cornerRadius = 24.dp, strokeWidth = 2.dp),
+        modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor)
     ) {

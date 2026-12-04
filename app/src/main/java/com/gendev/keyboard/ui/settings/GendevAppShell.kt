@@ -42,6 +42,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.gendev.keyboard.ui.components.AppOuterNeonFrame
 import com.gendev.keyboard.ui.components.LocalNeonBorderConfig
 import com.gendev.keyboard.ui.components.NeonBorderConfig
 
@@ -228,6 +229,14 @@ fun GendevAppShell(
                 }
             }
         }
+
+        // Adaptive stationary neon border running smoothly around the outer edge of the app window
+        AppOuterNeonFrame(
+            enabled = neonConfig.enabled,
+            style = neonConfig.style,
+            speed = neonConfig.speed,
+            strokeWidth = 3.dp
+        )
     }
     }
 }
