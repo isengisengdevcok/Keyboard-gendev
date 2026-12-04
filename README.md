@@ -22,7 +22,7 @@ Keyboard Android modern berbasis `InputMethodService` dengan desain Material Des
   - Geser horizontal pada tombol spasi untuk memindahkan kursor dengan presisi.
   - Pemilih Emoji terkategori dengan riwayat emoji terbaru.
   - Manajer Clipboard lokal (Room) dengan fitur semat (*pin*), hapus, dan batas penyimpanan terkonfigurasi.
-  - Panel Edit & Seleksi Teks (panah arah, mode pilih, pilih semua, salin, potong, tempel).
+  - Panel Edit & Seleksi Teks (panah arah, pilih, pilih semua, salin, potong, tempel).
   - Dikte Suara opsional melalui Android `SpeechRecognizer` (hanya aktif dan meminta izin mikrofon bila dihidupkan pengguna).
 - **Tema & Kustomisasi**
   - 6 preset tema (Ikuti Sistem, Ungu Malam, Ungu Cerah, AMOLED Hitam, Biru Kosmik, Zamrud Minimal).
@@ -37,7 +37,21 @@ Keyboard Android modern berbasis `InputMethodService` dengan desain Material Des
 
 ## Tangkapan Layar
 
-> *Tambahkan tangkapan layar aplikasi (Halaman Utama, Pengaturan Tampilan, Preview Keyboard, dan Keyboard IME aktif di aplikasi pesan) pada direktori `docs/screenshots/` saat publikasi repository.*
+| Beranda & Aktivasi | Keyboard IME (Bahasa Indonesia) | Kustomisasi Tema & Aksen |
+| :---: | :---: | :---: |
+| ![Beranda Gendev Keyboard](docs/screenshots/screenshot_home.png) | ![Keyboard IME Gendev](docs/screenshots/screenshot_ime_dark.png) | ![Pengaturan Tema Gendev](docs/screenshots/screenshot_appearance.png) |
+
+---
+
+## Unduhan APK
+
+Setiap build di **GitHub Actions** dan **GitHub Releases** menghasilkan dua berkas APK siap pasang:
+- **`gendev-keyboard-release.apk`** — Build release tertandatangani otomatis (disarankan untuk penggunaan harian).
+- **`gendev-keyboard-debug.apk`** — Build debug tertandatangani otomatis untuk pengujian cepat.
+
+Cara mengunduh:
+1. Buka tab **Releases** pada repository ini (untuk rilis ber-tag seperti `v1.0.0`), atau buka tab **Actions** → pilih workflow **Android CI & Release APK** terbaru → unduh artifact **`gendev-keyboard-apks`**.
+2. Ekstrak (jika dari Actions artifact) lalu instal `.apk` di perangkat Android Anda.
 
 ---
 
@@ -90,7 +104,7 @@ app/src/main/
 
 1. Kloning repository ini:
    ```bash
-   git clone <URL_REPOSITORY_ANDA>
+   git clone https://github.com/<USERNAME>/gendev-keyboard.git
    cd gendev-keyboard
    ```
 2. Buka proyek di **Android Studio** (atau gunakan Gradle CLI dengan JDK 17+).
@@ -98,52 +112,55 @@ app/src/main/
 
 ---
 
-## Instruksi Build
+## Instruksi Build & Signing
 
 - **Menjalankan Unit & Robolectric Test**:
   ```bash
-  gradle :app:testDebugUnitTest
+  ./gradlew :app:testDebugUnitTest
   ```
 - **Membuat APK Debug**:
   ```bash
-  gradle :app:assembleDebug
+  ./gradlew :app:assembleDebug
   ```
-  Output APK tersedia di: `app/build/outputs/apk/debug/app-debug.apk`.
-- **Membuat APK Release (dengan keystore)**:
-  Set environment variable `KEYSTORE_PATH`, `STORE_PASSWORD`, dan `KEY_PASSWORD`, lalu jalankan:
+  Output: `app/build/outputs/apk/debug/app-debug.apk`
+- **Membuat APK Release**:
   ```bash
-  gradle :app:assembleRelease
+  KEYSTORE_PATH=/path/ke/my-upload-key.jks STORE_PASSWORD=... KEY_PASSWORD=... ./gradlew :app:assembleRelease
   ```
+  Output: `app/build/outputs/apk/release/app-release.apk`
 
 ---
 
 ## Cara Instalasi APK di Android
 
-1. Unduh berkas `gendev-keyboard-debug.apk` (atau `app-release.apk`) dari halaman **Releases** atau **GitHub Actions Artifacts**.
+1. Unduh `gendev-keyboard-release.apk` (atau `gendev-keyboard-debug.apk`) dari halaman **Releases** atau **Actions**.
 2. Buka berkas APK di perangkat Android (izinkan instalasi dari sumber tidak dikenal jika diminta).
 3. Buka aplikasi **Gendev Keyboard**.
-4. Tekan **Aktifkan Keyboard** → aktifkan **Gendev Keyboard** di pengaturan sistem.
+4. Tekan **Aktifkan Keyboard** → aktifkan **Gendev Keyboard** di pengaturan sistem (untuk OPPO ColorOS: aktifkan di *Kelola Papan Ketik*).
 5. Kembali ke aplikasi lalu tekan **Pilih Keyboard** → pilih **Gendev Keyboard**.
-6. Gunakan kotak **Coba & Preview Interaktif** atau langsung ketik di aplikasi pesan/browser mana pun.
+6. Uji coba langsung di kotak **Coba & Preview Interaktif** atau aplikasi lain.
 
 ---
 
-## GitHub Actions CI/CD
+## GitHub Actions CI/CD & Auto-Signing
 
-Workflow otomatis tersedia di `.github/workflows/android-build.yml`:
-- Menjalankan `:app:testDebugUnitTest`, `:app:lintDebug`, dan `:app:assembleDebug` pada setiap push/PR.
-- Jika secrets `KEYSTORE_BASE64`, `STORE_PASSWORD`, dan `KEY_PASSWORD` dikonfigurasi di GitHub Repository Secrets, workflow juga membangun APK Release tertandatangani.
-- Mengunggah APK sebagai *workflow artifact* (`gendev-keyboard-apks`).
-- Saat tag versi (`v*`, misalnya `v1.0.0`) di-push, workflow otomatis menerbitkan **GitHub Release** dan melampirkan APK di bagian **Assets**.
-
----
-
-## Unduhan & Riwayat Rilis
-
-Lihat [CHANGELOG.md](CHANGELOG.md) untuk daftar perubahan per versi. Rilis biner APK dipublikasikan pada tab **Releases** setelah tag `v1.0.0` dibuat di GitHub.
+Workflow otomatis di `.github/workflows/android-build.yml`:
+1. Menjalankan `:app:testDebugUnitTest` dan `:app:lintDebug`.
+2. Menyiapkan `debug.keystore` otomatis jika belum ada dan membangun `gendev-keyboard-debug.apk`.
+3. Menandatangani `gendev-keyboard-release.apk` secara otomatis:
+   - Menggunakan **GitHub Secrets** (`KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`) jika sudah dikonfigurasi untuk rilis produksi permanen.
+   - Jika secrets belum diisi, otomatis membuat keystore rilis sementara di runner via `keytool` agar APK Release tetap ter-sign dan siap diinstal.
+4. Mengunggah kedua APK + `SHA256SUMS.txt` sebagai artifact **`gendev-keyboard-apks`**.
+5. Otomatis membuat tag & **GitHub Release** (`v<versionName>`, misalnya `v1.0.0`) beserta asset APK pada setiap push ke `main`/`master` atau tag `v*`.
 
 ---
 
-## Lisensi & Kredit
+## Riwayat Rilis
+
+Lihat [CHANGELOG.md](CHANGELOG.md) untuk detail perubahan.
+
+---
+
+## Lisensi
 
 Proyek ini dirilis di bawah **MIT License** — lihat [LICENSE](LICENSE).

@@ -1,4 +1,4 @@
-name: Android CI & Release
+name: Android CI & Release APK
 
 on:
   push:
@@ -7,35 +7,130 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Tag rilis opsional (kosongkan untuk otomatis memakai versionName dari app/build.gradle.kts)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
-  build-and-test:
-    name: Build, Test & Package APK
+  build-and-release:
+    name: Build, Test, Sign & Package APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Android SDK & Accept Licenses
+        shell: bash
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            SDK_ROOT="$HOME/android-sdk"
+            mkdir -p "$SDK_ROOT"
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          SDKMANAGER=$(find "$SDK_ROOT" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)
+          if [ -z "$SDKMANAGER" ]; then
+            mkdir -p "$SDK_ROOT/cmdline-tools"
+            curl -sSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
+            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-extract
+            rm -rf "$SDK_ROOT/cmdline-tools/latest"
+            mv /tmp/cmdline-extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-extract
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          chmod +x "$SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+          mkdir -p "$SDK_ROOT/licenses"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+            "platform-tools" \
+            "build-tools;36.0.0" \
+            "platforms;android-36" || true
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36.1" || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Make gradlew executable if present
+      - name: Prepare Gradle Wrapper permissions
+        run: chmod +x ./gradlew
+
+      - name: Resolve Release Tag from App Version
+        id: meta
+        shell: bash
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
+          if [ -n "${{ inputs.create_release }}" ]; then
+            TAG="${{ inputs.create_release }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            VER=$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+            TAG="v${VER:-1.0.0}"
+          fi
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $TAG"
+
+      - name: Ensure Debug Signing Keystore
+        run: |
+          if [ ! -f "debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Configure Automatic Release Signing Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Using repository secret production keystore."
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
+            echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "No production secrets found; generating ephemeral CI release keystore automatically."
+            AUTO_PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -v \
+              -keystore "${{ github.workspace }}/my-upload-key.jks" \
+              -storepass "$AUTO_PASS" \
+              -alias upload \
+              -keypass "$AUTO_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Gendev Keyboard CI,O=Gendev,C=ID"
+            echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$AUTO_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$AUTO_PASS" >> "$GITHUB_ENV"
           fi
 
       - name: Run Unit & Robolectric Tests
@@ -44,51 +139,39 @@ jobs:
       - name: Run Android Lint
         run: ./gradlew :app:lintDebug --no-daemon
 
-      - name: Build Debug APK
+      - name: Build Signed Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Decode Release Keystore (if configured)
-        id: keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
-            echo "has_signing=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_signing=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build Release APK (when signing secrets configured)
-        if: steps.keystore.outputs.has_signing == 'true'
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Build Signed Release APK
         run: ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Prepare Release Artifacts
+      - name: Package & Verify Downloadable APKs
         run: |
           mkdir -p artifacts
           cp app/build/outputs/apk/debug/app-debug.apk artifacts/gendev-keyboard-debug.apk
-          if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
-            cp app/build/outputs/apk/release/app-release.apk artifacts/gendev-keyboard-release.apk
-          fi
+          cp app/build/outputs/apk/release/app-release.apk artifacts/gendev-keyboard-release.apk
+          (cd artifacts && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh artifacts/
 
-      - name: Upload APK Workflow Artifact
+      - name: Upload Downloadable APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: gendev-keyboard-apks
-          path: artifacts/*.apk
-          retention-days: 30
+          path: artifacts/*
+          retention-days: 90
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release with APK Assets
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/*.apk
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: Gendev Keyboard ${{ steps.meta.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            artifacts/gendev-keyboard-release.apk
+            artifacts/gendev-keyboard-debug.apk
+            artifacts/SHA256SUMS.txt
           generate_release_notes: true
+          make_latest: true
           draft: false
           prerelease: false
