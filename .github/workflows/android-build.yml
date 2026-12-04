@@ -34,14 +34,32 @@ jobs:
       - name: Setup Android SDK & Accept Licenses
         shell: bash
         run: |
+          set -e
           set +o pipefail
+
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            SDK_ROOT="$HOME/android-sdk"
+            mkdir -p "$SDK_ROOT"
+          fi
+
+          # Ensure SDK_ROOT is writable by runner (avoid chmod/write Operation not permitted on root-owned runner SDK)
+          if [ ! -w "$SDK_ROOT" ] || [ ! -O "$SDK_ROOT" ]; then
+            if command -v sudo >/dev/null 2>&1; then
+              sudo chown -R "$(id -u):$(id -g)" "$SDK_ROOT" 2>/dev/null || true
+            fi
+          fi
+          if [ ! -w "$SDK_ROOT" ]; then
+            SDK_ROOT="$HOME/android-sdk"
+            mkdir -p "$SDK_ROOT"
+          fi
+
           mkdir -p "$SDK_ROOT/licenses" "$SDK_ROOT/cmdline-tools"
 
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-          # Pre-populate standard Android SDK license hashes so Gradle & sdkmanager never block
+          # Pre-populate standard Android SDK license hashes
           printf '%s\n' \
             "24333f8a63b6825ea9c5514f83c2829b004d1fee" \
             "8933bad161af4178b1185d1a37fbf41ea5269c55" \
@@ -49,12 +67,12 @@ jobs:
           printf '%s\n' \
             "84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_ROOT/licenses/android-sdk-preview-license"
 
-          # Always use modern cmdline-tools sdkmanager (never legacy tools/bin/sdkmanager)
+          # Use preinstalled modern cmdline-tools sdkmanager without chmod on system files
           SDKMANAGER=""
           if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           else
-            SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)
+            SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f -executable 2>/dev/null | head -n 1 || true)
           fi
 
           if [ -z "$SDKMANAGER" ]; then
@@ -66,28 +84,21 @@ jobs:
             mv /tmp/cmdline-extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
             rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-extract
             SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            chmod +x "$SDKMANAGER"
           fi
 
-          chmod +x "$SDKMANAGER"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
           echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
 
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
-            "cmdline-tools;latest" \
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
             "platform-tools" \
             "build-tools;36.0.0" \
             "platforms;android-36"
 
-          # Refresh sdkmanager path if cmdline-tools;latest was updated
-          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          fi
-
-          # Install minor API 36.1 platform if published separately on repository
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36.1" || true
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36.1" || true
 
           echo "Installed Android SDK platforms:"
           ls -la "$SDK_ROOT/platforms" || true
@@ -102,18 +113,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-
-      - name: Select Gradle Runner
-        id: gradle_cmd
-        shell: bash
-        run: |
-          if [ -f "./gradlew" ] && [ -f "gradle/wrapper/gradle-wrapper.jar" ]; then
-            sed -i 's/\r$//' ./gradlew
-            chmod +x ./gradlew
-            echo "cmd=./gradlew" >> "$GITHUB_OUTPUT"
-          else
-            echo "cmd=gradle" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Resolve Release Tag from App Version
         id: meta
@@ -131,9 +130,10 @@ jobs:
           echo "Resolved release tag: $TAG"
 
       - name: Ensure Debug Signing Keystore
+        shell: bash
         run: |
           if [ ! -f "debug.keystore" ]; then
-            keytool -genkeypair -v \
+            keytool -genkeypair -noprompt \
               -keystore debug.keystore \
               -storepass android \
               -alias androiddebugkey \
@@ -145,6 +145,7 @@ jobs:
           fi
 
       - name: Configure Automatic Release Signing Keystore
+        shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -159,7 +160,7 @@ jobs:
           else
             echo "No production secrets found; generating ephemeral CI release keystore automatically."
             AUTO_PASS=$(openssl rand -hex 16)
-            keytool -genkeypair -v \
+            keytool -genkeypair -noprompt \
               -keystore "${{ github.workspace }}/my-upload-key.jks" \
               -storepass "$AUTO_PASS" \
               -alias upload \
@@ -174,18 +175,19 @@ jobs:
           fi
 
       - name: Run Unit & Robolectric Tests
-        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:testDebugUnitTest --no-daemon
+        run: gradle :app:testDebugUnitTest --no-daemon
 
       - name: Run Android Lint
-        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:lintDebug --no-daemon
+        run: gradle :app:lintDebug --no-daemon
 
       - name: Build Signed Debug APK
-        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug --no-daemon
 
       - name: Build Signed Release APK
-        run: ${{ steps.gradle_cmd.outputs.cmd }} :app:assembleRelease --no-daemon
+        run: gradle :app:assembleRelease --no-daemon
 
       - name: Package & Verify Downloadable APKs
+        shell: bash
         run: |
           mkdir -p artifacts
           cp app/build/outputs/apk/debug/app-debug.apk artifacts/gendev-keyboard-debug.apk
