@@ -5,12 +5,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,17 +27,26 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.gendev.keyboard.data.db.ClipboardEntry
 import com.gendev.keyboard.ime.KeyboardController
@@ -46,6 +57,7 @@ import com.gendev.keyboard.ime.ShiftState
 import com.gendev.keyboard.model.KeySizePreset
 import com.gendev.keyboard.model.KeyboardSettings
 import com.gendev.keyboard.model.OneHandedMode
+import kotlin.math.roundToInt
 
 private val NUMBER_ROW = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 private val QWERTY_ROW_1 = listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
@@ -74,153 +86,222 @@ fun GendevKeyboardView(
     val palette = rememberKeyboardPalette(settings)
     val keyHeight = settings.heightPreset.keyHeightDp.dp
     val showNumberRow = settings.showNumberRow && uiState.layoutMode == KeyboardLayoutMode.LETTERS
-    val totalRows = if (showNumberRow) 5 else 4
-    val panelHeight = keyHeight * totalRows + 8.dp
+    val numberRowHeight = if (showNumberRow) keyHeight * 0.88f else 0.dp
+    val actualGridHeight = numberRowHeight + keyHeight * 4 + 8.dp
+    val panelHeight = maxOf(actualGridHeight, 228.dp)
 
     var showQuickPunctuation by remember { mutableStateOf(false) }
+    var activePopup by remember { mutableStateOf<KeyPopupState?>(null) }
+    var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var rootWidthPx by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(uiState.activePanel, uiState.layoutMode) {
+        activePopup = null
+        if (uiState.activePanel != KeyboardPanel.NONE) {
+            showQuickPunctuation = false
+        }
+    }
 
     val baseModifier = modifier
         .fillMaxWidth()
         .background(palette.background)
         .then(if (!isPreviewMode) Modifier.navigationBarsPadding() else Modifier)
-
-    Column(modifier = baseModifier) {
-        SuggestionAndToolbarStrip(
-            uiState = uiState,
-            oneHandedMode = settings.oneHandedMode,
-            palette = palette,
-            controller = controller
-        )
-
-        AnimatedVisibility(visible = showQuickPunctuation) {
-            QuickPunctuationStrip(
-                palette = palette,
-                onSelect = { punct ->
-                    showQuickPunctuation = false
-                    controller.onCharacterKey(punct)
-                },
-                onDismiss = { showQuickPunctuation = false }
-            )
+        .onGloballyPositioned { coords ->
+            rootOriginInRoot = coords.positionInRoot()
+            rootWidthPx = coords.size.width.toFloat()
         }
 
-        when (uiState.activePanel) {
-            KeyboardPanel.EMOJI -> {
-                EmojiPickerPanel(
-                    recentEmojis = recentEmojis,
-                    panelHeight = panelHeight,
+    Box(modifier = baseModifier) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isCompactWidth = maxWidth < 340.dp || settings.oneHandedMode != OneHandedMode.OFF
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SuggestionAndToolbarStrip(
+                    uiState = uiState,
+                    oneHandedMode = settings.oneHandedMode,
                     palette = palette,
-                    onEmojiTap = { controller.onEmojiSelected(it) },
-                    onBackspaceTap = { controller.onBackspaceTap() },
-                    onBackToLetters = { controller.onTogglePanel(KeyboardPanel.EMOJI) }
+                    controller = controller
                 )
-            }
 
-            KeyboardPanel.CLIPBOARD -> {
-                ClipboardPanel(
-                    entries = clipboardEntries,
-                    panelHeight = panelHeight,
-                    palette = palette,
-                    onPasteEntry = { controller.onClipboardItemSelected(it) },
-                    onTogglePin = { controller.onToggleClipboardPin(it) },
-                    onDeleteEntry = { controller.onDeleteClipboardItem(it) },
-                    onClearUnpinned = { controller.onClearUnpinnedClipboard() },
-                    onBackToLetters = { controller.onTogglePanel(KeyboardPanel.CLIPBOARD) }
-                )
-            }
+                AnimatedVisibility(visible = showQuickPunctuation) {
+                    QuickPunctuationStrip(
+                        palette = palette,
+                        onSelect = { punct ->
+                            showQuickPunctuation = false
+                            controller.onCharacterKey(punct)
+                        },
+                        onDismiss = { showQuickPunctuation = false }
+                    )
+                }
 
-            KeyboardPanel.TEXT_EDIT -> {
-                TextEditPanel(
-                    isSelectionMode = uiState.isSelectionMode,
-                    panelHeight = panelHeight,
-                    palette = palette,
-                    controller = controller,
-                    onBackToLetters = { controller.onTogglePanel(KeyboardPanel.TEXT_EDIT) }
-                )
-            }
+                when (uiState.activePanel) {
+                    KeyboardPanel.EMOJI -> {
+                        EmojiPickerPanel(
+                            recentEmojis = recentEmojis,
+                            panelHeight = panelHeight,
+                            palette = palette,
+                            onEmojiTap = { controller.onEmojiSelected(it) },
+                            onBackspaceTap = { controller.onBackspaceTap() },
+                            onBackToLetters = { controller.onTogglePanel(KeyboardPanel.EMOJI) }
+                        )
+                    }
 
-            KeyboardPanel.NONE -> {
-                val keyboardContent: @Composable (Modifier) -> Unit = { kbMod ->
-                    Column(
-                        modifier = kbMod.padding(horizontal = 3.dp, vertical = 4.dp)
-                    ) {
-                        when (uiState.layoutMode) {
-                            KeyboardLayoutMode.LETTERS -> LettersKeyboardGrid(
-                                uiState = uiState,
-                                settings = settings,
-                                palette = palette,
-                                keyHeight = keyHeight,
-                                showNumberRow = showNumberRow,
-                                controller = controller,
-                                onLongPressPeriod = { showQuickPunctuation = !showQuickPunctuation }
-                            )
+                    KeyboardPanel.CLIPBOARD -> {
+                        ClipboardPanel(
+                            entries = clipboardEntries,
+                            panelHeight = panelHeight,
+                            palette = palette,
+                            onPasteEntry = { controller.onClipboardItemSelected(it) },
+                            onTogglePin = { controller.onToggleClipboardPin(it) },
+                            onDeleteEntry = { controller.onDeleteClipboardItem(it) },
+                            onClearUnpinned = { controller.onClearUnpinnedClipboard() },
+                            onBackToLetters = { controller.onTogglePanel(KeyboardPanel.CLIPBOARD) }
+                        )
+                    }
 
-                            KeyboardLayoutMode.SYMBOLS_1 -> SymbolsKeyboardGrid(
-                                page = 1,
-                                uiState = uiState,
-                                settings = settings,
-                                palette = palette,
-                                keyHeight = keyHeight,
-                                controller = controller
-                            )
+                    KeyboardPanel.TEXT_EDIT -> {
+                        TextEditPanel(
+                            isSelectionMode = uiState.isSelectionMode,
+                            panelHeight = panelHeight,
+                            palette = palette,
+                            controller = controller,
+                            onBackToLetters = { controller.onTogglePanel(KeyboardPanel.TEXT_EDIT) }
+                        )
+                    }
 
-                            KeyboardLayoutMode.SYMBOLS_2 -> SymbolsKeyboardGrid(
-                                page = 2,
-                                uiState = uiState,
-                                settings = settings,
-                                palette = palette,
-                                keyHeight = keyHeight,
-                                controller = controller
-                            )
+                    KeyboardPanel.NONE -> {
+                        val keyboardContent: @Composable (Modifier) -> Unit = { kbMod ->
+                            Column(
+                                modifier = kbMod.padding(horizontal = 3.dp, vertical = 4.dp)
+                            ) {
+                                when (uiState.layoutMode) {
+                                    KeyboardLayoutMode.LETTERS -> LettersKeyboardGrid(
+                                        uiState = uiState,
+                                        settings = settings,
+                                        palette = palette,
+                                        keyHeight = keyHeight,
+                                        showNumberRow = showNumberRow,
+                                        isCompactWidth = isCompactWidth,
+                                        onPopupChange = { activePopup = it },
+                                        controller = controller,
+                                        onLongPressPeriod = { showQuickPunctuation = !showQuickPunctuation }
+                                    )
 
-                            KeyboardLayoutMode.NUMERIC -> NumericKeyboardGrid(
-                                uiState = uiState,
-                                settings = settings,
-                                palette = palette,
-                                keyHeight = keyHeight,
-                                controller = controller
-                            )
+                                    KeyboardLayoutMode.SYMBOLS_1 -> SymbolsKeyboardGrid(
+                                        page = 1,
+                                        uiState = uiState,
+                                        settings = settings,
+                                        palette = palette,
+                                        keyHeight = keyHeight,
+                                        isCompactWidth = isCompactWidth,
+                                        onPopupChange = { activePopup = it },
+                                        controller = controller
+                                    )
+
+                                    KeyboardLayoutMode.SYMBOLS_2 -> SymbolsKeyboardGrid(
+                                        page = 2,
+                                        uiState = uiState,
+                                        settings = settings,
+                                        palette = palette,
+                                        keyHeight = keyHeight,
+                                        isCompactWidth = isCompactWidth,
+                                        onPopupChange = { activePopup = it },
+                                        controller = controller
+                                    )
+
+                                    KeyboardLayoutMode.NUMERIC -> NumericKeyboardGrid(
+                                        uiState = uiState,
+                                        settings = settings,
+                                        palette = palette,
+                                        keyHeight = keyHeight,
+                                        isCompactWidth = isCompactWidth,
+                                        controller = controller
+                                    )
+                                }
+                            }
+                        }
+
+                        when (settings.oneHandedMode) {
+                            OneHandedMode.OFF -> {
+                                keyboardContent(Modifier.fillMaxWidth())
+                            }
+
+                            OneHandedMode.LEFT -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    keyboardContent(Modifier.weight(1f))
+                                    OneHandedSideDock(
+                                        isKeyboardOnLeft = true,
+                                        palette = palette,
+                                        height = actualGridHeight,
+                                        onFlipSide = { controller.onFlipOneHandedSide() },
+                                        onExpandFull = { controller.onExitOneHandedMode() },
+                                        modifier = Modifier.width(48.dp)
+                                    )
+                                }
+                            }
+
+                            OneHandedMode.RIGHT -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OneHandedSideDock(
+                                        isKeyboardOnLeft = false,
+                                        palette = palette,
+                                        height = actualGridHeight,
+                                        onFlipSide = { controller.onFlipOneHandedSide() },
+                                        onExpandFull = { controller.onExitOneHandedMode() },
+                                        modifier = Modifier.width(48.dp)
+                                    )
+                                    keyboardContent(Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
 
-                when (settings.oneHandedMode) {
-                    OneHandedMode.OFF -> {
-                        keyboardContent(Modifier.fillMaxWidth())
-                    }
+        // Single hoisted floating key preview popup above all rows, safely clamped inside root bounds
+        val popup = activePopup
+        if (popup != null && settings.showKeyPopup && uiState.activePanel == KeyboardPanel.NONE) {
+            val density = LocalDensity.current
+            val popupWidthDp = 46.dp
+            val popupHeightDp = 50.dp
+            val popupWidthPx = with(density) { popupWidthDp.toPx() }
+            val popupHeightPx = with(density) { popupHeightDp.toPx() }
+            val marginPx = with(density) { 4.dp.toPx() }
+            val verticalGapPx = with(density) { 6.dp.toPx() }
 
-                    OneHandedMode.LEFT -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            keyboardContent(Modifier.weight(0.84f))
-                            OneHandedSideDock(
-                                isKeyboardOnLeft = true,
-                                palette = palette,
-                                height = panelHeight,
-                                onFlipSide = { controller.onFlipOneHandedSide() },
-                                onExpandFull = { controller.onExitOneHandedMode() },
-                                modifier = Modifier.weight(0.16f)
-                            )
-                        }
-                    }
+            val rawX = popup.keyCenterXInRoot - rootOriginInRoot.x - popupWidthPx / 2f
+            val maxX = (rootWidthPx - popupWidthPx - marginPx).coerceAtLeast(marginPx)
+            val clampedX = rawX.coerceIn(marginPx, maxX)
 
-                    OneHandedMode.RIGHT -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OneHandedSideDock(
-                                isKeyboardOnLeft = false,
-                                palette = palette,
-                                height = panelHeight,
-                                onFlipSide = { controller.onFlipOneHandedSide() },
-                                onExpandFull = { controller.onExitOneHandedMode() },
-                                modifier = Modifier.weight(0.16f)
-                            )
-                            keyboardContent(Modifier.weight(0.84f))
-                        }
-                    }
+            val rawY = popup.keyTopYInRoot - rootOriginInRoot.y - popupHeightPx - verticalGapPx
+            val clampedY = rawY.coerceAtLeast(marginPx)
+
+            Surface(
+                modifier = Modifier
+                    .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
+                    .width(popupWidthDp)
+                    .height(popupHeightDp)
+                    .zIndex(100f),
+                shape = RoundedCornerShape(12.dp),
+                color = palette.popupBg,
+                shadowElevation = 8.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = popup.label,
+                        color = palette.popupText,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -234,6 +315,8 @@ private fun LettersKeyboardGrid(
     palette: KeyboardPalette,
     keyHeight: Dp,
     showNumberRow: Boolean,
+    isCompactWidth: Boolean,
+    onPopupChange: (KeyPopupState?) -> Unit,
     controller: KeyboardController,
     onLongPressPeriod: () -> Unit
 ) {
@@ -249,6 +332,8 @@ private fun LettersKeyboardGrid(
                     keyHeight = keyHeight * 0.88f,
                     sizePreset = sizePreset,
                     showPopup = settings.showKeyPopup,
+                    isCompactWidth = isCompactWidth,
+                    onPopupChange = onPopupChange,
                     onTap = { controller.onCharacterKey(digit) },
                     modifier = Modifier.weight(1f),
                     testTag = "key_num_$digit"
@@ -269,6 +354,8 @@ private fun LettersKeyboardGrid(
                 keyHeight = keyHeight,
                 sizePreset = sizePreset,
                 showPopup = settings.showKeyPopup,
+                isCompactWidth = isCompactWidth,
+                onPopupChange = onPopupChange,
                 onTap = { controller.onCharacterKey(label) },
                 onLongPress = if (!showNumberRow) {
                     { controller.onCharacterKey(NUMBER_ROW[idx]) }
@@ -279,12 +366,9 @@ private fun LettersKeyboardGrid(
         }
     }
 
-    // Row 2: A S D F G H J K L (slightly indented for ergonomic Gboard balance)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-    ) {
+    // Row 2: A S D F G H J K L (proportional 0.5f indent on both sides matching 10-column Row 1)
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Spacer(modifier = Modifier.weight(0.5f))
         QWERTY_ROW_2.forEach { ch ->
             val label = if (isUpper) ch.uppercase() else ch
             CharacterKeyButton(
@@ -293,11 +377,14 @@ private fun LettersKeyboardGrid(
                 keyHeight = keyHeight,
                 sizePreset = sizePreset,
                 showPopup = settings.showKeyPopup,
+                isCompactWidth = isCompactWidth,
+                onPopupChange = onPopupChange,
                 onTap = { controller.onCharacterKey(label) },
                 modifier = Modifier.weight(1f),
                 testTag = "key_$ch"
             )
         }
+        Spacer(modifier = Modifier.weight(0.5f))
     }
 
     // Row 3: Shift + Z X C V B N M + Backspace
@@ -309,7 +396,7 @@ private fun LettersKeyboardGrid(
             sizePreset = sizePreset,
             onTap = { controller.onShiftTap() },
             onLongPress = { controller.onShiftLongPress() },
-            modifier = Modifier.weight(1.45f)
+            modifier = Modifier.weight(1.5f)
         )
         QWERTY_ROW_3.forEach { ch ->
             val label = if (isUpper) ch.uppercase() else ch
@@ -319,6 +406,8 @@ private fun LettersKeyboardGrid(
                 keyHeight = keyHeight,
                 sizePreset = sizePreset,
                 showPopup = settings.showKeyPopup,
+                isCompactWidth = isCompactWidth,
+                onPopupChange = onPopupChange,
                 onTap = { controller.onCharacterKey(label) },
                 modifier = Modifier.weight(1f),
                 testTag = "key_$ch"
@@ -330,11 +419,11 @@ private fun LettersKeyboardGrid(
             sizePreset = sizePreset,
             onTap = { controller.onBackspaceTap() },
             onRepeatWordDelete = { controller.onBackspaceWordDelete() },
-            modifier = Modifier.weight(1.45f)
+            modifier = Modifier.weight(1.5f)
         )
     }
 
-    // Row 4: ?123 | , | Globe | Space | Emoji/. | Enter
+    // Row 4: ?123 | , | Globe | Space | Emoji | . | Enter
     BottomUtilityRow(
         leftSwitchLabel = "?123",
         onLeftSwitch = { controller.onLayoutModeChange(KeyboardLayoutMode.SYMBOLS_1) },
@@ -344,6 +433,8 @@ private fun LettersKeyboardGrid(
         keyHeight = keyHeight,
         sizePreset = sizePreset,
         showPopup = settings.showKeyPopup,
+        isCompactWidth = isCompactWidth,
+        onPopupChange = onPopupChange,
         controller = controller,
         onLongPressPeriod = onLongPressPeriod
     )
@@ -356,6 +447,8 @@ private fun SymbolsKeyboardGrid(
     settings: KeyboardSettings,
     palette: KeyboardPalette,
     keyHeight: Dp,
+    isCompactWidth: Boolean,
+    onPopupChange: (KeyPopupState?) -> Unit,
     controller: KeyboardController
 ) {
     val sizePreset = settings.keySizePreset
@@ -371,6 +464,8 @@ private fun SymbolsKeyboardGrid(
                 keyHeight = keyHeight,
                 sizePreset = sizePreset,
                 showPopup = settings.showKeyPopup,
+                isCompactWidth = isCompactWidth,
+                onPopupChange = onPopupChange,
                 onTap = { controller.onCharacterKey(sym) },
                 modifier = Modifier.weight(1f)
             )
@@ -385,6 +480,8 @@ private fun SymbolsKeyboardGrid(
                 keyHeight = keyHeight,
                 sizePreset = sizePreset,
                 showPopup = settings.showKeyPopup,
+                isCompactWidth = isCompactWidth,
+                onPopupChange = onPopupChange,
                 onTap = { controller.onCharacterKey(sym) },
                 modifier = Modifier.weight(1f)
             )
@@ -402,13 +499,15 @@ private fun SymbolsKeyboardGrid(
                     if (page == 1) KeyboardLayoutMode.SYMBOLS_2 else KeyboardLayoutMode.SYMBOLS_1
                 )
             },
-            modifier = Modifier.weight(1.45f)
+            modifier = Modifier.weight(1.5f)
         ) { tint ->
             Text(
                 text = if (page == 1) "=\\<" else "?123",
                 color = tint,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
+                fontSize = if (isCompactWidth) 11.sp else 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
             )
         }
         row3.forEach { sym ->
@@ -418,6 +517,8 @@ private fun SymbolsKeyboardGrid(
                 keyHeight = keyHeight,
                 sizePreset = sizePreset,
                 showPopup = settings.showKeyPopup,
+                isCompactWidth = isCompactWidth,
+                onPopupChange = onPopupChange,
                 onTap = { controller.onCharacterKey(sym) },
                 modifier = Modifier.weight(1f)
             )
@@ -428,7 +529,7 @@ private fun SymbolsKeyboardGrid(
             sizePreset = sizePreset,
             onTap = { controller.onBackspaceTap() },
             onRepeatWordDelete = { controller.onBackspaceWordDelete() },
-            modifier = Modifier.weight(1.45f)
+            modifier = Modifier.weight(1.5f)
         )
     }
 
@@ -442,6 +543,8 @@ private fun SymbolsKeyboardGrid(
         keyHeight = keyHeight,
         sizePreset = sizePreset,
         showPopup = settings.showKeyPopup,
+        isCompactWidth = isCompactWidth,
+        onPopupChange = onPopupChange,
         controller = controller,
         onLongPressPeriod = {}
     )
@@ -458,9 +561,17 @@ private fun BottomUtilityRow(
     keyHeight: Dp,
     sizePreset: KeySizePreset,
     showPopup: Boolean,
+    isCompactWidth: Boolean,
+    onPopupChange: (KeyPopupState?) -> Unit,
     controller: KeyboardController,
     onLongPressPeriod: () -> Unit
 ) {
+    val spaceLabel = when {
+        isCompactWidth -> uiState.activeLanguage.shortLabel
+        uiState.activeLanguage.code == "id" -> "Indonesia"
+        else -> "English"
+    }
+
     Row(modifier = Modifier.fillMaxWidth()) {
         SpecialKeyButton(
             palette = palette,
@@ -468,14 +579,17 @@ private fun BottomUtilityRow(
             sizePreset = sizePreset,
             contentDescriptionText = leftSwitchLabel,
             onTap = onLeftSwitch,
-            modifier = Modifier.weight(1.35f),
+            modifier = Modifier.weight(1.4f),
             testTag = "key_layout_switch"
         ) { tint ->
             Text(
                 text = leftSwitchLabel,
                 color = tint,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
+                fontSize = if (isCompactWidth) 11.sp else 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip
             )
         }
 
@@ -485,8 +599,10 @@ private fun BottomUtilityRow(
             keyHeight = keyHeight,
             sizePreset = sizePreset,
             showPopup = showPopup,
+            isCompactWidth = isCompactWidth,
+            onPopupChange = onPopupChange,
             onTap = { controller.onCharacterKey(leftCommaOrAlt) },
-            modifier = Modifier.weight(0.95f),
+            modifier = Modifier.weight(0.9f),
             testTag = "key_comma"
         )
 
@@ -497,18 +613,18 @@ private fun BottomUtilityRow(
             sizePreset = sizePreset,
             onTap = { controller.onLanguageToggle() },
             onLongPress = { controller.onLanguageLongPress() },
-            modifier = Modifier.weight(0.95f)
+            modifier = Modifier.weight(0.9f)
         )
 
         SpacebarKeyButton(
-            languageLabel = uiState.activeLanguage.displayName,
+            languageLabel = spaceLabel,
             palette = palette,
             keyHeight = keyHeight,
             sizePreset = sizePreset,
             onTap = { controller.onSpaceTap() },
             onSwipeStep = { dir -> controller.onCursorSwipeStep(dir) },
             onLongPress = { controller.onLanguageLongPress() },
-            modifier = Modifier.weight(3.9f)
+            modifier = Modifier.weight(3.55f)
         )
 
         SpecialKeyButton(
@@ -517,14 +633,14 @@ private fun BottomUtilityRow(
             sizePreset = sizePreset,
             contentDescriptionText = stringResource(R.string.cd_emoji),
             onTap = { controller.onTogglePanel(KeyboardPanel.EMOJI) },
-            modifier = Modifier.weight(0.95f),
+            modifier = Modifier.weight(0.9f),
             testTag = "key_emoji_bottom"
         ) { tint ->
             Icon(
                 imageVector = Icons.Rounded.EmojiEmotions,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
 
@@ -535,9 +651,11 @@ private fun BottomUtilityRow(
             keyHeight = keyHeight,
             sizePreset = sizePreset,
             showPopup = showPopup,
+            isCompactWidth = isCompactWidth,
+            onPopupChange = onPopupChange,
             onTap = { controller.onCharacterKey(rightPeriodOrAlt) },
             onLongPress = onLongPressPeriod,
-            modifier = Modifier.weight(0.95f),
+            modifier = Modifier.weight(0.9f),
             testTag = "key_period"
         )
 
@@ -558,6 +676,7 @@ private fun NumericKeyboardGrid(
     settings: KeyboardSettings,
     palette: KeyboardPalette,
     keyHeight: Dp,
+    isCompactWidth: Boolean,
     controller: KeyboardController
 ) {
     val sizePreset = settings.keySizePreset
@@ -578,6 +697,7 @@ private fun NumericKeyboardGrid(
                         keyHeight = keyHeight,
                         sizePreset = sizePreset,
                         showPopup = false,
+                        isCompactWidth = isCompactWidth,
                         onTap = { controller.onCharacterKey(key) },
                         modifier = Modifier.weight(1.3f),
                         testTag = "key_pad_$key"
@@ -604,7 +724,9 @@ private fun NumericKeyboardGrid(
                             text = key,
                             color = tint,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -625,8 +747,10 @@ private fun NumericKeyboardGrid(
             Text(
                 text = "ABC",
                 color = tint,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
+                fontSize = if (isCompactWidth) 11.sp else 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
             )
         }
         CharacterKeyButton(
@@ -635,6 +759,7 @@ private fun NumericKeyboardGrid(
             keyHeight = keyHeight,
             sizePreset = sizePreset,
             showPopup = false,
+            isCompactWidth = isCompactWidth,
             onTap = { controller.onCharacterKey(",") },
             modifier = Modifier.weight(1.3f)
         )
@@ -644,6 +769,7 @@ private fun NumericKeyboardGrid(
             keyHeight = keyHeight,
             sizePreset = sizePreset,
             showPopup = false,
+            isCompactWidth = isCompactWidth,
             onTap = { controller.onCharacterKey("0") },
             modifier = Modifier.weight(1.3f),
             testTag = "key_pad_0"
@@ -654,6 +780,7 @@ private fun NumericKeyboardGrid(
             keyHeight = keyHeight,
             sizePreset = sizePreset,
             showPopup = false,
+            isCompactWidth = isCompactWidth,
             onTap = { controller.onCharacterKey(".") },
             modifier = Modifier.weight(1.3f)
         )
@@ -679,14 +806,14 @@ private fun QuickPunctuationStrip(
         border = BorderStroke(0.5.dp, palette.divider),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             QUICK_PUNCTUATION.forEach { p ->
@@ -694,14 +821,18 @@ private fun QuickPunctuationStrip(
                     onClick = { onSelect(p) },
                     shape = RoundedCornerShape(8.dp),
                     color = palette.keyBg,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = p,
                             color = palette.keyText,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -710,10 +841,18 @@ private fun QuickPunctuationStrip(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(8.dp),
                 color = palette.specialKeyBg,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(text = "✕", color = palette.keySubText, fontSize = 13.sp)
+                    Text(
+                        text = "✕",
+                        color = palette.keySubText,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -732,19 +871,19 @@ private fun OneHandedSideDock(
     Column(
         modifier = modifier
             .height(height)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        IconButton(onClick = onExpandFull, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = onExpandFull, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Rounded.CloseFullscreen,
                 contentDescription = "Perlebar penuh",
                 tint = palette.keySubText
             )
         }
-        Spacer(modifier = Modifier.height(12.dp))
-        IconButton(onClick = onFlipSide, modifier = Modifier.size(44.dp)) {
+        Spacer(modifier = Modifier.height(8.dp))
+        IconButton(onClick = onFlipSide, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = if (isKeyboardOnLeft) {
                     Icons.AutoMirrored.Rounded.ArrowForward

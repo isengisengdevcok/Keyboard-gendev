@@ -68,7 +68,7 @@ class GendevInputMethodService :
     override fun onCreate() {
         super.onCreate()
         savedStateRegistryController.performRestore(null)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        lifecycleRegistry.currentState = Lifecycle.State.CREATED
 
         val settingsRepo = SettingsRepository.getInstance(this)
         val dictionaryRepo = DictionaryRepository.getInstance(this)
@@ -93,8 +93,14 @@ class GendevInputMethodService :
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboardManager?.addPrimaryClipChangedListener(clipListener)
 
-        refreshVoiceAvailability()
+        serviceScope.launch {
+            settingsRepo.settings.collect { latest ->
+                refreshVoiceAvailability(latest.voiceTypingEnabled)
+            }
+        }
     }
+
+    override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onCreateInputView(): View {
         // Attach Lifecycle / ViewModelStore / SavedState owners to the IME window decorView
@@ -134,28 +140,21 @@ class GendevInputMethodService :
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        moveLifecycleState(Lifecycle.State.RESUMED)
         refreshVoiceAvailability()
         controller.onStartInput(info)
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
-        if (lifecycleRegistry.currentState != Lifecycle.State.RESUMED) {
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-        }
+        moveLifecycleState(Lifecycle.State.RESUMED)
         refreshVoiceAvailability()
     }
 
     override fun onWindowHidden() {
         super.onWindowHidden()
         stopVoiceRecognition()
-        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        }
+        moveLifecycleState(Lifecycle.State.CREATED)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -182,10 +181,18 @@ class GendevInputMethodService :
         stopVoiceRecognition()
         speechRecognizer?.destroy()
         speechRecognizer = null
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        moveLifecycleState(Lifecycle.State.DESTROYED)
         store.clear()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun moveLifecycleState(target: Lifecycle.State) {
+        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED &&
+            lifecycleRegistry.currentState != target
+        ) {
+            lifecycleRegistry.currentState = target
+        }
     }
 
     private fun readSafePrimaryClip() {
@@ -208,12 +215,13 @@ class GendevInputMethodService :
         controller.onSystemClipboardChanged(text)
     }
 
-    private fun refreshVoiceAvailability() {
+    private fun refreshVoiceAvailability(
+        enabledInSettings: Boolean = controller.settings.value.voiceTypingEnabled
+    ) {
         val hasPerm = ContextCompat.checkSelfPermission(
             this, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         val recognizerAvailable = SpeechRecognizer.isRecognitionAvailable(this)
-        val enabledInSettings = controller.settings.value.voiceTypingEnabled
         controller.setVoiceAvailability(hasPerm && recognizerAvailable && enabledInSettings)
     }
 

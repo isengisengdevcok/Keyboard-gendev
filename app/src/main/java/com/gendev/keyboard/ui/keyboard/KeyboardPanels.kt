@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -85,7 +87,9 @@ fun SuggestionAndToolbarStrip(
     palette: KeyboardPalette,
     controller: KeyboardController
 ) {
-    var forceShowToolbar by remember(uiState.currentWord) { mutableStateOf(false) }
+    var forceShowToolbar by remember(uiState.currentWord, uiState.suggestions) {
+        mutableStateOf(false)
+    }
 
     Surface(
         color = palette.toolbarBg,
@@ -99,10 +103,10 @@ fun SuggestionAndToolbarStrip(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -116,9 +120,12 @@ fun SuggestionAndToolbarStrip(
                             text = "Mode Privat • Prediksi nonaktif",
                             color = palette.keySubText,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         ToolbarIconButton(
                             icon = Icons.Rounded.OpenWith,
@@ -179,6 +186,15 @@ fun SuggestionAndToolbarStrip(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (forceShowToolbar && uiState.suggestions.isNotEmpty() && uiState.activePanel == KeyboardPanel.NONE) {
+                        ToolbarIconButton(
+                            icon = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Kembali ke saran kata",
+                            isActive = true,
+                            palette = palette,
+                            onClick = { forceShowToolbar = false }
+                        )
+                    }
                     ToolbarIconButton(
                         icon = Icons.Rounded.EmojiEmotions,
                         contentDescription = stringResource(R.string.cd_emoji),
@@ -253,7 +269,9 @@ fun SuggestionAndToolbarStrip(
                                 text = uiState.activeLanguage.shortLabel,
                                 color = palette.accentBg,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -289,15 +307,16 @@ private fun SuggestionChip(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = suggestion.text,
                 color = if (isPrimary) palette.accentBg else palette.keyText,
-                fontSize = 14.sp,
+                fontSize = 13.5.sp,
                 fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -326,7 +345,7 @@ private fun ToolbarIconButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (isActive) palette.accentBg else palette.keySubText,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
     }
@@ -371,9 +390,10 @@ fun EmojiPickerPanel(
                 .fillMaxWidth()
                 .height(38.dp)
                 .background(palette.toolbarBg)
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             allTabs.forEachIndexed { idx, cat ->
                 val selected = idx == safeIndex
@@ -406,7 +426,7 @@ fun EmojiPickerPanel(
                             .clickable { onEmojiTap(emoji) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = emoji, fontSize = 24.sp)
+                        Text(text = emoji, fontSize = 23.sp)
                     }
                 }
             }
@@ -417,7 +437,7 @@ fun EmojiPickerPanel(
                 .fillMaxWidth()
                 .height(44.dp)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
@@ -427,21 +447,27 @@ fun EmojiPickerPanel(
                 modifier = Modifier.height(36.dp)
             ) {
                 Box(
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "ABC",
                         color = palette.keyText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
             Text(
                 text = currentCategory?.label.orEmpty(),
                 color = palette.keySubText,
-                fontSize = 12.sp
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f)
             )
             Surface(
                 onClick = onBackspaceTap,
@@ -484,10 +510,12 @@ fun ClipboardPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.ContentPaste,
                     contentDescription = null,
@@ -496,12 +524,15 @@ fun ClipboardPanel(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Clipboard Lokal (${entries.size})",
+                    text = "Clipboard (${entries.size})",
                     color = palette.keyText,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (entries.any { !it.isPinned }) {
                     Surface(
@@ -513,7 +544,9 @@ fun ClipboardPanel(
                             text = "Bersihkan",
                             color = palette.keySubText,
                             fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         )
                     }
                 }
@@ -527,6 +560,8 @@ fun ClipboardPanel(
                         color = palette.accentBg,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
@@ -537,7 +572,8 @@ fun ClipboardPanel(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -578,7 +614,7 @@ fun ClipboardPanel(
                             )
                             IconButton(
                                 onClick = { onTogglePin(entry) },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PushPin,
@@ -589,7 +625,7 @@ fun ClipboardPanel(
                             }
                             IconButton(
                                 onClick = { onDeleteEntry(entry.id) },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
@@ -619,81 +655,105 @@ fun TextEditPanel(
             .fillMaxWidth()
             .height(panelHeight)
             .background(palette.background)
-            .padding(10.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "Navigasi & Edit Teks",
                 color = palette.keyText,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Surface(
                 onClick = onBackToLetters,
                 shape = RoundedCornerShape(8.dp),
                 color = palette.accentSoftBg
             ) {
                 Text(
-                    text = "Kembali ke ABC",
+                    text = "ABC",
                     color = palette.accentBg,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
         }
 
-        // Directional Pad + Selection Toggle
+        // Directional Pad + Selection Toggle (flexible height so it never clips)
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             EditActionTile(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 label = "Kiri",
                 palette = palette,
+                stacked = true,
                 onClick = { controller.onCursorSwipeStep(CursorDirection.LEFT) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1.1f)
+                    .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 EditActionTile(
                     icon = Icons.Rounded.KeyboardArrowUp,
                     label = "Atas",
                     palette = palette,
+                    stacked = false,
                     onClick = { controller.onCursorSwipeStep(CursorDirection.UP) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                 )
                 EditActionTile(
                     icon = Icons.Rounded.KeyboardArrowDown,
                     label = "Bawah",
                     palette = palette,
+                    stacked = false,
                     onClick = { controller.onCursorSwipeStep(CursorDirection.DOWN) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                 )
             }
             EditActionTile(
                 icon = Icons.AutoMirrored.Rounded.ArrowForward,
                 label = "Kanan",
                 palette = palette,
+                stacked = true,
                 onClick = { controller.onCursorSwipeStep(CursorDirection.RIGHT) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
             EditActionTile(
                 icon = Icons.Rounded.TextFields,
-                label = if (isSelectionMode) "Pilih: ON" else "Pilih",
+                label = if (isSelectionMode) "Aktif" else "Pilih",
                 isActive = isSelectionMode,
                 palette = palette,
+                stacked = true,
                 onClick = { controller.onToggleSelectionMode() },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
         }
 
@@ -701,36 +761,50 @@ fun TextEditPanel(
 
         // Clipboard / Selection Operations
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             EditActionTile(
                 icon = Icons.Rounded.SelectAll,
                 label = "Semua",
                 palette = palette,
+                stacked = true,
                 onClick = { controller.onTextEditSelectAll() },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
             EditActionTile(
                 icon = Icons.Rounded.ContentCopy,
                 label = "Salin",
                 palette = palette,
+                stacked = true,
                 onClick = { controller.onTextEditCopy() },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
             EditActionTile(
                 icon = Icons.Rounded.ContentCut,
                 label = "Potong",
                 palette = palette,
+                stacked = true,
                 onClick = { controller.onTextEditCut() },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
             EditActionTile(
                 icon = Icons.Rounded.ContentPaste,
                 label = "Tempel",
                 palette = palette,
+                stacked = true,
                 onClick = { controller.onTextEditPaste() },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
         }
     }
@@ -743,36 +817,67 @@ private fun EditActionTile(
     palette: KeyboardPalette,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    stacked: Boolean = true,
     isActive: Boolean = false
 ) {
+    val contentColor = if (isActive) palette.accentContent else palette.keyText
     Surface(
         onClick = onClick,
-        modifier = modifier.height(44.dp),
+        modifier = modifier,
         shape = RoundedCornerShape(10.dp),
         color = if (isActive) palette.accentBg else palette.keyBg,
         border = BorderStroke(0.5.dp, if (isActive) palette.accentBg else palette.keyBorder)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (isActive) palette.accentContent else palette.keyText,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = label,
-                color = if (isActive) palette.accentContent else palette.keyText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
+        if (stacked) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = label,
+                    color = contentColor,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = contentColor,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = label,
+                    color = contentColor,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

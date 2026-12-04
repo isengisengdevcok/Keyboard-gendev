@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -96,7 +97,9 @@ fun TypingSettingsScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -107,7 +110,10 @@ fun TypingSettingsScreen(
                 title = "Bahasa Pengetikan",
                 subtitle = "Bahasa Indonesia sebagai bahasa utama dengan opsi pergantian cepat ke Inggris"
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     KeyboardLanguage.entries.forEach { lang ->
                         FilterChip(
                             selected = settings.primaryLanguage == lang,
@@ -182,7 +188,10 @@ fun TypingSettingsScreen(
                     Spacer(Modifier.height(6.dp))
                     Text("Kekuatan Getaran", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         VibrationStrength.entries.forEach { strength ->
                             FilterChip(
                                 selected = settings.vibrationStrength == strength,
@@ -232,7 +241,10 @@ fun TypingSettingsScreen(
                 title = "Manajer Clipboard Lokal",
                 subtitle = "Tersimpan ${clipboardEntries.size} item di perangkat (batas maksimal unpinned)"
             ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf(10, 20, 35, 50).forEach { limit ->
                         FilterChip(
                             selected = settings.clipboardHistoryLimit == limit,
@@ -296,14 +308,21 @@ fun TypingSettingsScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column {
-                                        Text(entry.word, fontWeight = FontWeight.Medium)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.word,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Text(
                                             text = "${entry.language.uppercase()} • dipakai ${entry.frequency}x",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     IconButton(onClick = { viewModel.deleteUserWord(entry.id) }) {

@@ -150,6 +150,7 @@ class KeyboardController(
 
     fun onUpdateSelection(hasSelection: Boolean) {
         _uiState.update { it.copy(hasSelection = hasSelection) }
+        updateAutoCapIfNeeded()
         refreshSuggestions()
     }
 
@@ -175,10 +176,10 @@ class KeyboardController(
             !state.isEmailOrUrlField &&
             state.layoutMode != KeyboardLayoutMode.NUMERIC
         ) {
-            val before = bridge.getTextBeforeCursor(2)
+            val before = bridge.getTextBeforeCursor(40)
             // If user just typed a letter/digit before punctuation, insert punctuation + space
             if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in setOf('.', ',', '!', '?', ':', ';')) {
-                // Also learn the completed word before punctuation if permitted
+                // Also learn the completed full word before punctuation if permitted
                 val wordBefore = extractTrailingWord(before)
                 if (wordBefore.isNotEmpty()) {
                     maybeLearnWord(wordBefore)
@@ -269,6 +270,16 @@ class KeyboardController(
         val now = System.currentTimeMillis()
         val before = bridge.getTextBeforeCursor(48)
 
+        // Avoid inserting a duplicate space immediately after punctuation auto-space
+        if (justInsertedAutoSpace && before.endsWith(" ")) {
+            justInsertedAutoSpace = false
+            lastSpaceTapTime = now
+            updateAutoCapIfNeeded()
+            refreshSuggestions()
+            return
+        }
+        justInsertedAutoSpace = false
+
         // Double-space period shortcut (when not password/numeric/URL)
         if (_settings.value.doubleSpacePeriod &&
             !state.isPasswordMode &&
@@ -317,12 +328,16 @@ class KeyboardController(
     }
 
     fun onCursorSwipeStep(direction: CursorDirection) {
+        justInsertedAutoSpace = false
         bridge.moveCursor(direction = direction, extendSelection = _uiState.value.isSelectionMode)
+        updateAutoCapIfNeeded()
         refreshSuggestions()
     }
 
     fun onEnterTap() {
         performKeyFeedback(isSpecial = true)
+        justInsertedAutoSpace = false
+        lastSpaceTapTime = 0L
         val state = _uiState.value
         val trailingWord = extractTrailingWord(bridge.getTextBeforeCursor(40))
         if (trailingWord.isNotEmpty()) {
@@ -335,6 +350,7 @@ class KeyboardController(
 
     fun onSuggestionTap(suggestion: WordSuggestion) {
         performKeyFeedback(isSpecial = false)
+        justInsertedAutoSpace = false
         val currentWord = _uiState.value.currentWord
         if (currentWord.isNotEmpty()) {
             bridge.replaceTrailingWord(currentWord.length, "${suggestion.text} ")

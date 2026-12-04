@@ -10,12 +10,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Settings
@@ -37,18 +43,24 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +70,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -65,7 +79,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
@@ -73,12 +89,15 @@ import com.example.R
 import com.gendev.keyboard.ui.keyboard.GendevKeyboardView
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: MainViewModel,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val softwareKeyboard = LocalSoftwareKeyboardController.current
     val imeStatus by viewModel.imeStatus.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val previewUiState by viewModel.previewController.uiState.collectAsStateWithLifecycle()
@@ -87,18 +106,23 @@ fun HomeScreen(
     val previewMode by viewModel.previewMode.collectAsStateWithLifecycle()
     val previewFieldValue by viewModel.previewFieldValue.collectAsStateWithLifecycle()
 
+    // Separate embedded preview mode from system IME testing so two keyboards never overlap
+    var useSystemImeTest by remember { mutableStateOf(false) }
+
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val testFieldFocusRequester = remember { FocusRequester() }
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Hero Header Card
+        // Hero Header Card (dynamic height prevents clipping at large font scales)
         item {
             Card(
                 modifier = Modifier
@@ -110,30 +134,31 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(156.dp)
+                        .height(IntrinsicSize.Min)
+                        .heightIn(min = 148.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_gendev_hero_1796387828340),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.matchParentSize()
                     )
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .matchParentSize()
                             .background(
                                 Brush.horizontalGradient(
                                     colors = listOf(
-                                        Color(0xE6150B29),
-                                        Color(0x991E1136),
-                                        Color(0x66150B29)
+                                        Color(0xEB150B29),
+                                        Color(0xA61E1136),
+                                        Color(0x73150B29)
                                     )
                                 )
                             )
                     )
                     Row(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -141,7 +166,7 @@ fun HomeScreen(
                             shape = RoundedCornerShape(18.dp),
                             color = Color(0xFF1E1136),
                             border = BorderStroke(1.dp, Color(0x66B794FF)),
-                            modifier = Modifier.size(64.dp)
+                            modifier = Modifier.size(60.dp)
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.gendev_icon_fg_1796387826184),
@@ -150,7 +175,7 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -159,7 +184,10 @@ fun HomeScreen(
                                 Text(
                                     text = "Gendev Keyboard",
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -169,6 +197,8 @@ fun HomeScreen(
                                         text = "v${BuildConfig.VERSION_NAME}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color(0xFFE0CEFF),
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
@@ -195,7 +225,9 @@ fun HomeScreen(
                 onTryKeyboard = {
                     scope.launch {
                         listState.animateScrollToItem(2)
-                        runCatching { testFieldFocusRequester.requestFocus() }
+                        if (useSystemImeTest) {
+                            runCatching { testFieldFocusRequester.requestFocus() }
+                        }
                     }
                 },
                 modifier = Modifier
@@ -218,33 +250,75 @@ fun HomeScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Coba & Uji Keyboard",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (useSystemImeTest) {
+                                "Ketuk kolom di bawah untuk menguji keyboard sistem Android Anda."
+                            } else {
+                                "Ketik langsung di preview interaktif tanpa tertumpuk keyboard sistem."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = !useSystemImeTest,
+                            onClick = {
+                                useSystemImeTest = false
+                                focusManager.clearFocus()
+                                softwareKeyboard?.hide()
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            modifier = Modifier.testTag("mode_embedded_preview")
+                        ) {
                             Text(
-                                text = "Coba & Preview Interaktif",
-                                style = MaterialTheme.typography.titleMedium
+                                text = "Preview Langsung",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        }
+                        SegmentedButton(
+                            selected = useSystemImeTest,
+                            onClick = {
+                                useSystemImeTest = true
+                                scope.launch {
+                                    runCatching { testFieldFocusRequester.requestFocus() }
+                                }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            modifier = Modifier.testTag("mode_system_ime")
+                        ) {
                             Text(
-                                text = "Menggunakan komponen keyboard yang sama persis dengan IME sistem.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Uji IME Sistem",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         PreviewInputMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = previewMode == mode,
                                 onClick = { viewModel.setPreviewInputMode(mode) },
-                                label = { Text(mode.label) }
+                                label = {
+                                    Text(
+                                        text = mode.label,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             )
                         }
                     }
@@ -271,16 +345,35 @@ fun HomeScreen(
                     OutlinedTextField(
                         value = previewFieldValue,
                         onValueChange = { viewModel.onPreviewFieldChanged(it) },
+                        readOnly = !useSystemImeTest,
                         label = {
                             Text(
-                                when (previewMode) {
-                                    PreviewInputMode.NORMAL_TEXT -> "Ketuk atau gunakan preview keyboard di bawah"
-                                    PreviewInputMode.SEARCH -> "Uji tombol Cari & prediksi kata"
-                                    PreviewInputMode.PASSWORD -> "Kolom Sandi (prediksi otomatis dinonaktifkan)"
-                                    PreviewInputMode.NUMERIC_PIN -> "Kolom PIN / Angka (layout numerik otomatis)"
-                                }
+                                text = when (previewMode) {
+                                    PreviewInputMode.NORMAL_TEXT -> if (useSystemImeTest) {
+                                        "Ketuk untuk membuka keyboard sistem"
+                                    } else {
+                                        "Hasil ketikan preview di bawah"
+                                    }
+                                    PreviewInputMode.SEARCH -> "Kolom Cari (tombol aksi Cari)"
+                                    PreviewInputMode.PASSWORD -> "Kolom Sandi (prediksi nonaktif)"
+                                    PreviewInputMode.NUMERIC_PIN -> "Kolom PIN / Angka (layout numerik)"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
+                        trailingIcon = if (previewFieldValue.text.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { viewModel.onPreviewFieldChanged(TextFieldValue("")) }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Clear,
+                                        contentDescription = "Bersihkan teks"
+                                    )
+                                }
+                            }
+                        } else null,
                         visualTransformation = if (previewMode == PreviewInputMode.PASSWORD) {
                             PasswordVisualTransformation()
                         } else {
@@ -295,25 +388,40 @@ fun HomeScreen(
                             .testTag("try_keyboard_input")
                     )
 
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        tonalElevation = 2.dp,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                    ) {
-                        GendevKeyboardView(
-                            uiState = previewUiState,
-                            settings = settings,
-                            clipboardEntries = clipboardEntries,
-                            recentEmojis = recentEmojis,
-                            isPreviewMode = true,
-                            controller = viewModel.previewController
-                        )
+                    if (!useSystemImeTest) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            tonalElevation = 2.dp,
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                        ) {
+                            GendevKeyboardView(
+                                uiState = previewUiState,
+                                settings = settings,
+                                clipboardEntries = clipboardEntries,
+                                recentEmojis = recentEmojis,
+                                isPreviewMode = true,
+                                controller = viewModel.previewController
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Preview bawaan disembunyikan sementara agar keyboard sistem Android tampil penuh tanpa tumpang tindih.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -384,7 +492,8 @@ private fun ActivationStatusCard(
                             ImeActivationStatus.ENABLED_NOT_DEFAULT -> stringResource(R.string.status_enabled_only_title)
                             ImeActivationStatus.NOT_ENABLED -> stringResource(R.string.status_disabled_title)
                         },
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = when (imeStatus) {
@@ -405,50 +514,58 @@ private fun ActivationStatusCard(
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Shield,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(18.dp)
                         )
                         Text(
-                            text = "Perangkat OPPO / ColorOS terdeteksi: pada menu Kelola Keyboard, nyalakan tombol Gendev Keyboard lalu kembali ke sini untuk menekan Pilih Keyboard.",
+                            text = "Perangkat OPPO / ColorOS terdeteksi: pada menu Kelola Keyboard, nyalakan Gendev Keyboard lalu kembali ke sini untuk menekan Pilih Keyboard.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            // Full-width step buttons prevent label wrapping/clipping on 360dp screens
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (imeStatus == ImeActivationStatus.NOT_ENABLED) {
                     Button(
                         onClick = onEnableKeyboard,
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("btn_enable_keyboard")
                     ) {
                         Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.action_enable_keyboard))
+                        Text(
+                            text = "1. ${stringResource(R.string.action_enable_keyboard)}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 } else {
                     OutlinedButton(
                         onClick = onEnableKeyboard,
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("btn_enable_keyboard")
                     ) {
                         Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Kelola IME")
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Kelola Pengaturan IME",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -456,41 +573,57 @@ private fun ActivationStatusCard(
                     Button(
                         onClick = onSelectKeyboard,
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("btn_select_keyboard")
                     ) {
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.action_select_keyboard))
+                        Text(
+                            text = "2. ${stringResource(R.string.action_select_keyboard)}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 } else {
                     FilledTonalButton(
                         onClick = onSelectKeyboard,
                         enabled = imeStatus != ImeActivationStatus.NOT_ENABLED,
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("btn_select_keyboard")
                     ) {
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_select_keyboard))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isActive) {
+                                "Ganti Keyboard Aktif"
+                            } else {
+                                "2. ${stringResource(R.string.action_select_keyboard)}"
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-            }
 
-            Button(
-                onClick = onTryKeyboard,
-                colors = ButtonDefaults.filledTonalButtonColors(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("btn_try_keyboard")
-            ) {
-                Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.action_try_keyboard))
+                Button(
+                    onClick = onTryKeyboard,
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_try_keyboard")
+                ) {
+                    Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_try_keyboard),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

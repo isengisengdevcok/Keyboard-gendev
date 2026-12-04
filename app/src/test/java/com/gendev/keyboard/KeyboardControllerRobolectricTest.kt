@@ -128,4 +128,37 @@ class KeyboardControllerRobolectricTest {
         controller.onShiftTap()
         assertFalse(controller.uiState.value.shiftState == ShiftState.CAPS_LOCK)
     }
+
+    @Test
+    fun `space right after auto-space punctuation does not insert double space`() {
+        controller.onStartInput(
+            EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            }
+        )
+        controller.onCharacterKey("h")
+        controller.onCharacterKey("a")
+        controller.onCharacterKey("i")
+        controller.onCharacterKey(",")
+        assertEquals("Hai, ", bridge.fieldValue.value.text)
+
+        // Pressing space right after auto-inserted space should NOT produce "Hai,  "
+        controller.onSpaceTap()
+        assertEquals("Hai, ", bridge.fieldValue.value.text)
+    }
+
+    @Test
+    fun `clearing buffer and updating selection restores sentence auto-capitalization`() {
+        controller.onStartInput(
+            EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            }
+        )
+        controller.onCharacterKey("a")
+        assertEquals(ShiftState.OFF, controller.uiState.value.shiftState)
+
+        bridge.updateFromTextField(androidx.compose.ui.text.input.TextFieldValue(""))
+        controller.onUpdateSelection(hasSelection = false)
+        assertEquals(ShiftState.SINGLE_SHIFT, controller.uiState.value.shiftState)
+    }
 }

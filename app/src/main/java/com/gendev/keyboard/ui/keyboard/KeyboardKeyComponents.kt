@@ -7,15 +7,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,32 +28,37 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.KeyboardCapslock
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.example.R
 import com.gendev.keyboard.ime.CursorDirection
 import com.gendev.keyboard.ime.EnterActionType
@@ -62,6 +66,13 @@ import com.gendev.keyboard.ime.ShiftState
 import com.gendev.keyboard.model.KeySizePreset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+data class KeyPopupState(
+    val label: String,
+    val keyCenterXInRoot: Float,
+    val keyTopYInRoot: Float
+)
 
 @Composable
 fun CharacterKeyButton(
@@ -71,13 +82,31 @@ fun CharacterKeyButton(
     keyHeight: Dp,
     sizePreset: KeySizePreset,
     showPopup: Boolean,
+    isCompactWidth: Boolean = false,
+    onPopupChange: ((KeyPopupState?) -> Unit)? = null,
     onTap: () -> Unit,
     onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     testTag: String? = null
 ) {
     var isPressed by remember { mutableStateOf(false) }
+    var keyCenterX by remember { mutableFloatStateOf(0f) }
+    var keyTopY by remember { mutableFloatStateOf(0f) }
+
+    val latestLabel by rememberUpdatedState(label)
+    val latestShowPopup by rememberUpdatedState(showPopup)
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnLongPress by rememberUpdatedState(onLongPress)
+    val latestOnPopupChange by rememberUpdatedState(onPopupChange)
     val scope = rememberCoroutineScope()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isPressed) {
+                latestOnPopupChange?.invoke(null)
+            }
+        }
+    }
 
     val bgColor by animateColorAsState(
         targetValue = if (isPressed) palette.keyPressedBg else palette.keyBg,
@@ -89,6 +118,14 @@ fun CharacterKeyButton(
         label = "charKeyScale"
     )
 
+    val maxFontForHeight = when {
+        keyHeight <= 40.dp -> 17f
+        keyHeight <= 44.dp -> 19f
+        else -> 22f
+    }
+    val adjustedFontSp = (sizePreset.fontSizeSp - if (isCompactWidth) 2f else 0f)
+        .coerceIn(14f, maxFontForHeight)
+
     Box(
         modifier = modifier
             .height(keyHeight)
@@ -96,26 +133,42 @@ fun CharacterKeyButton(
                 horizontal = sizePreset.horizontalGapDp.dp,
                 vertical = sizePreset.verticalGapDp.dp
             )
-            .zIndex(if (isPressed) 30f else 0f)
+            .onGloballyPositioned { coords ->
+                val rootPos = coords.positionInRoot()
+                keyCenterX = rootPos.x + coords.size.width / 2f
+                keyTopY = rootPos.y
+            }
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .pointerInput(label, onTap, onLongPress) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
+                    if (latestShowPopup) {
+                        latestOnPopupChange?.invoke(
+                            KeyPopupState(
+                                label = latestLabel,
+                                keyCenterXInRoot = keyCenterX,
+                                keyTopYInRoot = keyTopY
+                            )
+                        )
+                    }
                     var longPressed = false
-                    val longPressJob = if (onLongPress != null) {
+                    val longPressAction = latestOnLongPress
+                    val longPressJob = if (longPressAction != null) {
                         scope.launch {
                             delay(420L)
                             longPressed = true
-                            onLongPress()
+                            latestOnPopupChange?.invoke(null)
+                            latestOnLongPress?.invoke()
                         }
                     } else null
 
                     val up = waitForUpOrCancellation()
                     longPressJob?.cancel()
                     isPressed = false
+                    latestOnPopupChange?.invoke(null)
                     if (up != null && !longPressed) {
-                        onTap()
+                        latestOnTap()
                     }
                 }
             },
@@ -135,44 +188,27 @@ fun CharacterKeyButton(
                     Text(
                         text = secondaryHint,
                         color = palette.keySubText,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 2.dp, end = 4.dp)
+                            .padding(top = 1.dp, end = 3.dp)
                     )
                 }
                 Text(
                     text = label,
                     color = palette.keyText,
-                    fontSize = sizePreset.fontSizeSp.sp,
+                    fontSize = adjustedFontSp.sp,
                     fontWeight = FontWeight.Normal,
-                    modifier = Modifier.align(Alignment.Center)
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(top = if (!secondaryHint.isNullOrEmpty()) 5.dp else 0.dp)
                 )
-            }
-        }
-
-        // In-window floating key preview bubble (safe across all OEM IME windows)
-        if (isPressed && showPopup) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = (-46).dp)
-                    .width(44.dp)
-                    .height(48.dp)
-                    .zIndex(50f),
-                shape = RoundedCornerShape(12.dp),
-                color = palette.popupBg,
-                shadowElevation = 8.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = label,
-                        color = palette.popupText,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
             }
         }
     }
@@ -193,6 +229,8 @@ fun SpecialKeyButton(
     content: @Composable (Color) -> Unit
 ) {
     var isPressed by remember { mutableStateOf(false) }
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnLongPress by rememberUpdatedState(onLongPress)
     val scope = rememberCoroutineScope()
 
     val targetBg = when {
@@ -223,23 +261,24 @@ fun SpecialKeyButton(
             )
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .semantics { contentDescription = contentDescriptionText }
-            .pointerInput(onTap, onLongPress) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
                     var longPressed = false
-                    val job = if (onLongPress != null) {
+                    val longPressAction = latestOnLongPress
+                    val job = if (longPressAction != null) {
                         scope.launch {
                             delay(420L)
                             longPressed = true
-                            onLongPress()
+                            latestOnLongPress?.invoke()
                         }
                     } else null
                     val up = waitForUpOrCancellation()
                     job?.cancel()
                     isPressed = false
                     if (up != null && !longPressed) {
-                        onTap()
+                        latestOnTap()
                     }
                 }
             }
@@ -285,7 +324,7 @@ fun ShiftKeyButton(
         modifier = modifier,
         testTag = "key_shift"
     ) { tint ->
-        androidx.compose.foundation.layout.Column(
+        Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -293,7 +332,7 @@ fun ShiftKeyButton(
                 imageVector = Icons.Rounded.KeyboardCapslock,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(20.dp)
             )
             if (shiftState == ShiftState.CAPS_LOCK) {
                 Box(
@@ -318,7 +357,10 @@ fun BackspaceKeyButton(
     modifier: Modifier = Modifier
 ) {
     var isPressed by remember { mutableStateOf(false) }
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnRepeatWordDelete by rememberUpdatedState(onRepeatWordDelete)
     val scope = rememberCoroutineScope()
+
     val bgColor by animateColorAsState(
         targetValue = if (isPressed) palette.specialKeyPressedBg else palette.specialKeyBg,
         label = "backspaceBg"
@@ -339,7 +381,7 @@ fun BackspaceKeyButton(
             )
             .testTag("key_backspace")
             .semantics { contentDescription = cd }
-            .pointerInput(onTap, onRepeatWordDelete) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
@@ -350,11 +392,11 @@ fun BackspaceKeyButton(
                         var elapsed = 0L
                         while (true) {
                             if (elapsed < 450L) {
-                                onTap()
+                                latestOnTap()
                                 delay(75L)
                                 elapsed += 75L
                             } else {
-                                onRepeatWordDelete()
+                                latestOnRepeatWordDelete()
                                 delay(140L)
                             }
                         }
@@ -363,7 +405,7 @@ fun BackspaceKeyButton(
                     repeatJob.cancel()
                     isPressed = false
                     if (up != null && !didRepeat) {
-                        onTap()
+                        latestOnTap()
                     }
                 }
             }
@@ -382,7 +424,7 @@ fun BackspaceKeyButton(
                     imageVector = Icons.AutoMirrored.Rounded.Backspace,
                     contentDescription = null,
                     tint = palette.keyText,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -401,9 +443,11 @@ fun SpacebarKeyButton(
     modifier: Modifier = Modifier
 ) {
     var isPressed by remember { mutableStateOf(false) }
-    var dragAccumulator by remember { mutableFloatStateOf(0f) }
-    var didSwipe by remember { mutableStateOf(false) }
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnSwipeStep by rememberUpdatedState(onSwipeStep)
+    val latestOnLongPress by rememberUpdatedState(onLongPress)
     val stepPx = with(LocalDensity.current) { 16.dp.toPx() }
+    val touchSlop = LocalViewConfiguration.current.touchSlop
     val scope = rememberCoroutineScope()
 
     val bgColor by animateColorAsState(
@@ -419,44 +463,61 @@ fun SpacebarKeyButton(
                 vertical = sizePreset.verticalGapDp.dp
             )
             .testTag("key_space")
-            .pointerInput(onTap, onLongPress) {
+            .pointerInput(stepPx, touchSlop) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
-                    didSwipe = false
+                    var didSwipe = false
                     var longPressed = false
-                    val job = scope.launch {
+                    var totalDragX = 0f
+                    var stepAccumulator = 0f
+
+                    val longPressJob = scope.launch {
                         delay(500L)
                         if (!didSwipe) {
                             longPressed = true
-                            onLongPress()
+                            latestOnLongPress()
                         }
                     }
-                    val up = waitForUpOrCancellation()
-                    job.cancel()
+
+                    var completedNormally = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            completedNormally = !change.isConsumed || didSwipe
+                            break
+                        }
+                        val deltaX = change.positionChange().x
+                        if (deltaX != 0f) {
+                            totalDragX += deltaX
+                            if (!didSwipe && abs(totalDragX) > touchSlop) {
+                                didSwipe = true
+                                longPressJob.cancel()
+                                stepAccumulator = 0f
+                            }
+                            if (didSwipe) {
+                                change.consume()
+                                stepAccumulator += deltaX
+                                while (abs(stepAccumulator) >= stepPx) {
+                                    val dir = if (stepAccumulator > 0f) {
+                                        CursorDirection.RIGHT
+                                    } else {
+                                        CursorDirection.LEFT
+                                    }
+                                    latestOnSwipeStep(dir)
+                                    stepAccumulator -= if (stepAccumulator > 0f) stepPx else -stepPx
+                                }
+                            }
+                        }
+                    }
+
+                    longPressJob.cancel()
                     isPressed = false
-                    if (up != null && !didSwipe && !longPressed) {
-                        onTap()
+                    if (completedNormally && !didSwipe && !longPressed) {
+                        latestOnTap()
                     }
                 }
-            }
-            .pointerInput(onSwipeStep) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        dragAccumulator = 0f
-                    },
-                    onHorizontalDrag = { _, dragAmount ->
-                        dragAccumulator += dragAmount
-                        if (kotlin.math.abs(dragAccumulator) >= stepPx) {
-                            didSwipe = true
-                            val dir = if (dragAccumulator > 0) CursorDirection.RIGHT else CursorDirection.LEFT
-                            onSwipeStep(dir)
-                            dragAccumulator = 0f
-                        }
-                    },
-                    onDragEnd = { dragAccumulator = 0f },
-                    onDragCancel = { dragAccumulator = 0f }
-                )
             }
     ) {
         Surface(
@@ -469,15 +530,18 @@ fun SpacebarKeyButton(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
                 Text(
                     text = languageLabel,
                     color = palette.keySubText,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -516,7 +580,7 @@ fun EnterActionKeyButton(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -546,7 +610,7 @@ fun LanguageSwitchKeyButton(
                 imageVector = Icons.Rounded.Language,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }

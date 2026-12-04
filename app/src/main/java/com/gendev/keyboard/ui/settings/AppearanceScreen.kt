@@ -119,33 +119,60 @@ fun AppearanceScreen(
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "Warna Aksen",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Warna Aksen",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        text = settings.accentColor.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     KeyboardAccentColor.entries.forEach { accent ->
                         val selected = settings.accentColor == accent
-                        Box(
+                        val swatchColor = Color(accent.primaryHex)
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = if (selected) {
+                                BorderStroke(2.5.dp, swatchColor)
+                            } else {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            },
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(accent.primaryHex))
-                                .clickable { viewModel.setAccentColor(accent) },
-                            contentAlignment = Alignment.Center
+                                .clickable { viewModel.setAccentColor(accent) }
                         ) {
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = accent.label,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(4.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = accent.label,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -154,12 +181,17 @@ fun AppearanceScreen(
                 Spacer(Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Opasitas Latar Keyboard", style = MaterialTheme.typography.labelLarge)
                     Text(
-                        "${(settings.keyboardOpacity * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "Opasitas Latar Keyboard",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${(settings.keyboardOpacity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
