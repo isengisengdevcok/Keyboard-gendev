@@ -23,8 +23,14 @@ class MainActivity : ComponentActivity() {
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_RESUME) {
-                        viewModel.refreshImeStatus()
+                    when (event) {
+                        Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                            viewModel.onAppForegroundChanged(true)
+                        }
+                        Lifecycle.Event.ON_STOP -> {
+                            viewModel.onAppForegroundChanged(false)
+                        }
+                        else -> Unit
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)

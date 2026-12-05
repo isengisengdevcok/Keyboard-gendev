@@ -134,6 +134,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onAppForegroundChanged(inForeground: Boolean) {
+        previewController.setWindowVisible(inForeground)
+        if (inForeground) {
+            refreshImeStatus()
+        }
+    }
+
     fun setPreviewInputMode(mode: PreviewInputMode) {
         _previewMode.value = mode
         previewBridge.updateFromTextField(TextFieldValue(""))

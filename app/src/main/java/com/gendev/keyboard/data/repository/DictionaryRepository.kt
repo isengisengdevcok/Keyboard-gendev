@@ -29,11 +29,6 @@ class DictionaryRepository private constructor(
 
     val allUserWords: Flow<List<UserWordEntry>> = userWordDao.observeAll()
 
-    init {
-        ensureLoaded()
-        observeUserWords()
-    }
-
     fun ensureLoaded() {
         if (initialized) return
         initialized = true

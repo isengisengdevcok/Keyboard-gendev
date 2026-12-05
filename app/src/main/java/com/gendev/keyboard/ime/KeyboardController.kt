@@ -17,6 +17,7 @@ import com.gendev.keyboard.model.KeyboardSettings
 import com.gendev.keyboard.model.SmartClipboardEngine
 import com.gendev.keyboard.model.VibrationStrength
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,8 +25,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Ultra-fast, zero-lag IME controller engineered for instantaneous keystroke dispatch.
- * Eliminates per-keystroke dictionary scanning, edit-distance loops, and redundant IPC calls.
+ * Ultra-fast, zero-lag IME controller engineered for instantaneous keystroke dispatch
+ * and zero background battery drain when the IME window is hidden.
  */
 class KeyboardController(
     private val context: Context,
@@ -52,7 +53,9 @@ class KeyboardController(
 
     private var lastShiftTapTime = 0L
     private var lastSpaceTapTime = 0L
+    private var lastInteractionUpdateMs = 0L
     private var justInsertedAutoSpace = false
+    private var dataCollectionJob: Job? = null
 
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -86,23 +89,54 @@ class KeyboardController(
     }
 
     init {
-        scope.launch {
-            settingsRepository.settings.collect { latest ->
-                val prevLang = _settings.value.primaryLanguage
-                _settings.value = latest
-                if (prevLang != latest.primaryLanguage) {
-                    _uiState.update { it.copy(activeLanguage = latest.primaryLanguage) }
+        startDataCollectors()
+    }
+
+    private fun startDataCollectors() {
+        if (dataCollectionJob?.isActive == true) return
+        dataCollectionJob = scope.launch {
+            launch {
+                settingsRepository.settings.collect { latest ->
+                    val prevLang = _settings.value.primaryLanguage
+                    _settings.value = latest
+                    if (prevLang != latest.primaryLanguage) {
+                        _uiState.update { it.copy(activeLanguage = latest.primaryLanguage) }
+                    }
+                }
+            }
+            launch {
+                clipboardRepository.entries.collect { entries ->
+                    _clipboardEntries.value = entries
+                }
+            }
+            launch {
+                settingsRepository.recentEmojis.collect { emojis ->
+                    _recentEmojis.value = emojis
                 }
             }
         }
-        scope.launch {
-            clipboardRepository.entries.collect { entries ->
-                _clipboardEntries.value = entries
+    }
+
+    fun setWindowVisible(visible: Boolean) {
+        if (visible) {
+            startDataCollectors()
+            val now = System.currentTimeMillis()
+            lastInteractionUpdateMs = now
+            _uiState.update {
+                it.copy(
+                    isWindowVisible = true,
+                    lastInteractionTimeMs = now
+                )
             }
-        }
-        scope.launch {
-            settingsRepository.recentEmojis.collect { emojis ->
-                _recentEmojis.value = emojis
+        } else {
+            dataCollectionJob?.cancel()
+            dataCollectionJob = null
+            _uiState.update {
+                it.copy(
+                    isWindowVisible = false,
+                    isVoiceListening = false,
+                    activePanel = KeyboardPanel.NONE
+                )
             }
         }
     }
@@ -147,6 +181,8 @@ class KeyboardController(
         }
 
         justInsertedAutoSpace = false
+        val now = System.currentTimeMillis()
+        lastInteractionUpdateMs = now
 
         _uiState.update {
             it.copy(
@@ -163,7 +199,9 @@ class KeyboardController(
                 suggestions = emptyList(),
                 currentWord = "",
                 hasSelection = bridge.getSelectedText().isNotEmpty(),
-                isSelectionMode = false
+                isSelectionMode = false,
+                isWindowVisible = true,
+                lastInteractionTimeMs = now
             )
         }
     }
@@ -553,6 +591,11 @@ class KeyboardController(
     }
 
     private fun performKeyFeedback(isSpecial: Boolean) {
+        val now = System.currentTimeMillis()
+        if (now - lastInteractionUpdateMs > 1500L) {
+            lastInteractionUpdateMs = now
+            _uiState.update { it.copy(lastInteractionTimeMs = now) }
+        }
         val currentSettings = _settings.value
         if (currentSettings.hapticEnabled && hasHardwareVibrator) {
             val effect = if (isSpecial) {

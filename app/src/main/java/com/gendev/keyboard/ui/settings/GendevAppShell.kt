@@ -101,15 +101,25 @@ fun GendevAppShell(
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val previewUiState by viewModel.previewController.uiState.collectAsStateWithLifecycle()
+
+    val currentTab = AppDestination.all.firstOrNull { dest ->
+        currentDestination?.hierarchy?.any { it.route == dest.route } == true
+    } ?: AppDestination.Home
+
+    val interactionKey = previewUiState.lastInteractionTimeMs + currentTab.route.hashCode().toLong()
+
     val neonConfig = remember(
         settings.neonBorderEnabled,
         settings.neonBorderStyle,
-        settings.neonBorderSpeed
+        settings.neonBorderSpeed,
+        interactionKey
     ) {
         NeonBorderConfig(
             enabled = settings.neonBorderEnabled,
             style = settings.neonBorderStyle,
-            speed = settings.neonBorderSpeed
+            speed = settings.neonBorderSpeed,
+            interactionKey = interactionKey
         )
     }
 
@@ -120,10 +130,6 @@ fun GendevAppShell(
             viewModel.consumeSnackbar()
         }
     }
-
-    val currentTab = AppDestination.all.firstOrNull { dest ->
-        currentDestination?.hierarchy?.any { it.route == dest.route } == true
-    } ?: AppDestination.Home
 
     CompositionLocalProvider(LocalNeonBorderConfig provides neonConfig) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -235,6 +241,7 @@ fun GendevAppShell(
             enabled = neonConfig.enabled,
             style = neonConfig.style,
             speed = neonConfig.speed,
+            interactionKey = neonConfig.interactionKey,
             strokeWidth = 3.dp
         )
     }

@@ -1,21 +1,20 @@
 package com.gendev.keyboard.ui.components
 
+import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SweepGradient
 import android.os.Build
+import android.os.PowerManager
 import android.view.RoundedCorner
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -30,25 +29,36 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.gendev.keyboard.model.NeonBorderSpeed
 import com.gendev.keyboard.model.NeonBorderStyle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 @Immutable
 data class NeonBorderConfig(
     val enabled: Boolean = true,
     val style: NeonBorderStyle = NeonBorderStyle.GOOGLE_AI,
-    val speed: NeonBorderSpeed = NeonBorderSpeed.NORMAL
+    val speed: NeonBorderSpeed = NeonBorderSpeed.NORMAL,
+    val interactionKey: Long = 0L
 )
 
 val LocalNeonBorderConfig = compositionLocalOf { NeonBorderConfig() }
+
+private const val NEON_FRAME_INTERVAL_MS = 34L // ~30 FPS (cuts 120Hz GPU load by 75%)
+private const val NEON_IDLE_SLEEP_TIMEOUT_MS = 5_000L // Auto-sleep to 0 FPS after 5s of idle
 
 private class CachedSweepShader(val argbColors: IntArray) {
     val matrix = Matrix()
     var lastCx = -1f
     var lastCy = -1f
+    var lastAngle = -1f
     var shader: SweepGradient? = null
     var brush: ShaderBrush? = null
 
@@ -57,26 +67,73 @@ private class CachedSweepShader(val argbColors: IntArray) {
         if (currentShader == null || cx != lastCx || cy != lastCy) {
             lastCx = cx
             lastCy = cy
+            lastAngle = -1f
             currentShader = SweepGradient(cx, cy, argbColors, null)
             shader = currentShader
             brush = ShaderBrush(currentShader)
         }
-        matrix.reset()
-        matrix.setRotate(angle, cx, cy)
-        currentShader.setLocalMatrix(matrix)
+        if (angle != lastAngle) {
+            lastAngle = angle
+            matrix.reset()
+            matrix.setRotate(angle, cx, cy)
+            currentShader.setLocalMatrix(matrix)
+        }
         return brush!!
     }
 }
 
 /**
+ * Battery-friendly neon angle driver:
+ * 1. Immediately stops when Lifecycle is not RESUMED (0% background CPU/GPU).
+ * 2. Respects Android Battery Saver (`PowerManager.isPowerSaveMode`).
+ * 3. Runs at a smooth 30 FPS step instead of burning 120Hz Choreographer frames.
+ * 4. Automatically enters 0-FPS sleep mode after 5 seconds of inactivity and wakes up on interaction.
+ */
+@Composable
+private fun rememberBatteryFriendlyNeonAngle(
+    enabled: Boolean,
+    speed: NeonBorderSpeed,
+    interactionKey: Long
+): State<Float> {
+    val angleState = remember { mutableFloatStateOf(25f) }
+    val context = LocalContext.current
+    val powerManager = remember(context) {
+        context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+
+    LaunchedEffect(enabled, isResumed, speed, interactionKey) {
+        if (!enabled || !isResumed) return@LaunchedEffect
+        if (powerManager?.isPowerSaveMode == true) return@LaunchedEffect
+
+        val cycleDurationMs = speed.durationMs.coerceAtLeast(1500).toFloat()
+        val degreesPerStep = (360f * NEON_FRAME_INTERVAL_MS) / cycleDurationMs
+        var elapsedActiveMs = 0L
+
+        while (isActive && elapsedActiveMs < NEON_IDLE_SLEEP_TIMEOUT_MS) {
+            if (powerManager?.isPowerSaveMode == true) break
+            delay(NEON_FRAME_INTERVAL_MS)
+            elapsedActiveMs += NEON_FRAME_INTERVAL_MS
+            val next = (angleState.floatValue + degreesPerStep) % 360f
+            angleState.floatValue = next
+        }
+    }
+
+    return angleState
+}
+
+/**
  * Full-screen adaptive neon edge frame hugging the exact outer border of the application window.
- * Uses a zero-allocation cached SweepGradient shader so 60fps animation causes zero GC pauses.
+ * Uses a zero-allocation cached SweepGradient shader and auto-sleeps after 5s of idle time.
  */
 @Composable
 fun AppOuterNeonFrame(
     enabled: Boolean,
     style: NeonBorderStyle = NeonBorderStyle.GOOGLE_AI,
     speed: NeonBorderSpeed = NeonBorderSpeed.NORMAL,
+    interactionKey: Long = 0L,
     strokeWidth: Dp = 3.dp,
     modifier: Modifier = Modifier
 ) {
@@ -88,16 +145,10 @@ fun AppOuterNeonFrame(
         CachedSweepShader(colors)
     }
     val borderPath = remember { Path() }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "appOuterNeonTransition")
-    val angle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = speed.durationMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "appOuterNeonAngle"
+    val angle by rememberBatteryFriendlyNeonAngle(
+        enabled = enabled,
+        speed = speed,
+        interactionKey = interactionKey
     )
 
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -205,14 +256,15 @@ private fun resolveDisplayCornerRadii(
 }
 
 /**
- * Draws a smooth, continuously travelling multicolor neon light around the stationary
+ * Draws a smooth, battery-efficient multicolor neon light around the stationary
  * rounded rectangular perimeter of a specific box (e.g. keyboard container / preview frame).
- * Uses a zero-allocation cached SweepGradient shader.
+ * Pauses automatically when hidden, when lifecycle is not RESUMED, or after 5s of idle time.
  */
 fun Modifier.animatedNeonBorder(
     enabled: Boolean,
     style: NeonBorderStyle = NeonBorderStyle.GOOGLE_AI,
     speed: NeonBorderSpeed = NeonBorderSpeed.NORMAL,
+    interactionKey: Long = 0L,
     cornerRadius: Dp = 18.dp,
     strokeWidth: Dp = 2.2.dp,
     glowAlpha: Float = 0.28f
@@ -224,15 +276,10 @@ fun Modifier.animatedNeonBorder(
         CachedSweepShader(colors)
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "neonBorderTransition")
-    val angle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = speed.durationMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "neonSweepAngle"
+    val angle by rememberBatteryFriendlyNeonAngle(
+        enabled = enabled,
+        speed = speed,
+        interactionKey = interactionKey
     )
 
     drawWithContent {
@@ -289,6 +336,7 @@ fun Modifier.appCardNeonBorder(
         enabled = config.enabled,
         style = config.style,
         speed = config.speed,
+        interactionKey = config.interactionKey,
         cornerRadius = cornerRadius,
         strokeWidth = strokeWidth
     )

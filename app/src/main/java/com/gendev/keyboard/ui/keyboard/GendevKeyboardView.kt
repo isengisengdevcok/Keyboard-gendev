@@ -108,11 +108,12 @@ fun GendevKeyboardView(
         .background(palette.background)
         .then(if (!isPreviewMode) Modifier.navigationBarsPadding() else Modifier)
         .then(
-            if (!isPreviewMode && settings.neonBorderEnabled) {
+            if (!isPreviewMode && settings.neonBorderEnabled && uiState.isWindowVisible) {
                 Modifier.animatedNeonBorder(
                     enabled = true,
                     style = settings.neonBorderStyle,
                     speed = settings.neonBorderSpeed,
+                    interactionKey = uiState.lastInteractionTimeMs,
                     cornerRadius = 12.dp,
                     strokeWidth = 2.2.dp,
                     glowAlpha = 0.30f

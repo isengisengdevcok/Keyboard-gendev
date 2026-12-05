@@ -49,5 +49,7 @@ data class KeyboardUiState(
     val isSelectionMode: Boolean = false,
     val isVoiceListening: Boolean = false,
     val voiceAvailable: Boolean = false,
-    val recentSystemClip: String? = null
+    val recentSystemClip: String? = null,
+    val isWindowVisible: Boolean = true,
+    val lastInteractionTimeMs: Long = System.currentTimeMillis()
 )

@@ -33,7 +33,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.gendev.keyboard.data.repository.ClipboardRepository
-import com.gendev.keyboard.data.repository.DictionaryRepository
 import com.gendev.keyboard.data.repository.SettingsRepository
 import com.gendev.keyboard.ui.keyboard.GendevKeyboardView
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +59,8 @@ class GendevInputMethodService :
     private lateinit var controller: KeyboardController
     private var clipboardManager: ClipboardManager? = null
     private var speechRecognizer: SpeechRecognizer? = null
+    private var isClipListenerRegistered = false
+    private var lastCapturedClipText: String? = null
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         readSafePrimaryClip()
@@ -71,7 +72,6 @@ class GendevInputMethodService :
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
 
         val settingsRepo = SettingsRepository.getInstance(this)
-        val dictionaryRepo = DictionaryRepository.getInstance(this)
         val clipboardRepo = ClipboardRepository.getInstance(this)
 
         val bridge = ImeInputTargetBridge(
@@ -83,21 +83,16 @@ class GendevInputMethodService :
             context = this,
             bridge = bridge,
             settingsRepository = settingsRepo,
-            dictionaryRepository = dictionaryRepo,
+            dictionaryRepository = null,
             clipboardRepository = clipboardRepo,
             scope = serviceScope,
             onStartVoiceInput = { startVoiceRecognition() },
             onStopVoiceInput = { stopVoiceRecognition() }
         )
+        // Start in idle/hidden mode so zero background flows run while keyboard is closed
+        controller.setWindowVisible(false)
 
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboardManager?.addPrimaryClipChangedListener(clipListener)
-
-        serviceScope.launch {
-            settingsRepo.settings.collect { latest ->
-                refreshVoiceAvailability(latest.voiceTypingEnabled)
-            }
-        }
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -140,26 +135,24 @@ class GendevInputMethodService :
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        moveLifecycleState(Lifecycle.State.RESUMED)
-        refreshVoiceAvailability()
+        onKeyboardBecameVisible()
         controller.onStartInput(info)
+        readSafePrimaryClip()
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
-        moveLifecycleState(Lifecycle.State.RESUMED)
-        refreshVoiceAvailability()
+        onKeyboardBecameVisible()
     }
 
     override fun onWindowHidden() {
         super.onWindowHidden()
-        stopVoiceRecognition()
-        moveLifecycleState(Lifecycle.State.CREATED)
+        onKeyboardBecameHidden()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        stopVoiceRecognition()
+        onKeyboardBecameHidden()
     }
 
     override fun onUpdateSelection(
@@ -173,18 +166,51 @@ class GendevInputMethodService :
         super.onUpdateSelection(
             oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd
         )
-        controller.onUpdateSelection(hasSelection = newSelStart != newSelEnd)
+        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            controller.onUpdateSelection(hasSelection = newSelStart != newSelEnd)
+        }
     }
 
     override fun onDestroy() {
-        clipboardManager?.removePrimaryClipChangedListener(clipListener)
+        unregisterClipListener()
         stopVoiceRecognition()
         speechRecognizer?.destroy()
         speechRecognizer = null
+        controller.setWindowVisible(false)
         moveLifecycleState(Lifecycle.State.DESTROYED)
         store.clear()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun onKeyboardBecameVisible() {
+        controller.setWindowVisible(true)
+        moveLifecycleState(Lifecycle.State.RESUMED)
+        registerClipListener()
+        refreshVoiceAvailability()
+    }
+
+    private fun onKeyboardBecameHidden() {
+        unregisterClipListener()
+        stopVoiceRecognition()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        controller.setWindowVisible(false)
+        moveLifecycleState(Lifecycle.State.CREATED)
+    }
+
+    private fun registerClipListener() {
+        if (!isClipListenerRegistered) {
+            clipboardManager?.addPrimaryClipChangedListener(clipListener)
+            isClipListenerRegistered = true
+        }
+    }
+
+    private fun unregisterClipListener() {
+        if (isClipListenerRegistered) {
+            runCatching { clipboardManager?.removePrimaryClipChangedListener(clipListener) }
+            isClipListenerRegistered = false
+        }
     }
 
     private fun moveLifecycleState(target: Lifecycle.State) {
@@ -197,7 +223,7 @@ class GendevInputMethodService :
 
     private fun readSafePrimaryClip() {
         val cm = clipboardManager ?: return
-        val clip = cm.primaryClip ?: return
+        val clip = runCatching { cm.primaryClip }.getOrNull() ?: return
         if (clip.itemCount <= 0) return
 
         // Respect Android 13+ sensitive content flag (passwords, OTPs)
@@ -212,7 +238,10 @@ class GendevInputMethodService :
         if (controller.uiState.value.isPasswordMode) return
 
         val text = clip.getItemAt(0).coerceToText(this)?.toString()
-        controller.onSystemClipboardChanged(text)
+        if (!text.isNullOrBlank() && text != lastCapturedClipText) {
+            lastCapturedClipText = text
+            controller.onSystemClipboardChanged(text)
+        }
     }
 
     private fun refreshVoiceAvailability(
