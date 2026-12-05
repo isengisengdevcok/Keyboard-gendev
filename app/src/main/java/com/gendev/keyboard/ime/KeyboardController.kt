@@ -411,12 +411,24 @@ class KeyboardController(
     fun onClipboardItemSelected(entry: ClipboardEntry) {
         performKeyFeedback(isSpecial = false)
         bridge.commitText(entry.text)
-        _uiState.update { it.copy(activePanel = KeyboardPanel.NONE) }
+        _uiState.update {
+            it.copy(
+                activePanel = KeyboardPanel.NONE,
+                hasPendingQuickPaste = false
+            )
+        }
     }
 
     fun onPasteQuickClip(text: String) {
         performKeyFeedback(isSpecial = false)
         bridge.commitText(text)
+        _uiState.update { it.copy(hasPendingQuickPaste = false) }
+        updateAutoCapIfNeeded()
+    }
+
+    fun onDismissQuickPaste() {
+        performKeyFeedback(isSpecial = true)
+        _uiState.update { it.copy(hasPendingQuickPaste = false) }
     }
 
     fun onToggleClipboardPin(entry: ClipboardEntry) {
@@ -495,6 +507,7 @@ class KeyboardController(
         } else {
             bridge.pasteFromSystem()
         }
+        _uiState.update { it.copy(hasPendingQuickPaste = false) }
         updateAutoCapIfNeeded()
     }
 
@@ -534,7 +547,12 @@ class KeyboardController(
         val clean = text.trim()
         if (clean.isEmpty()) return
         performKeyFeedback(isSpecial = true)
-        _uiState.update { it.copy(recentSystemClip = clean) }
+        _uiState.update {
+            it.copy(
+                recentSystemClip = clean,
+                hasPendingQuickPaste = true
+            )
+        }
         scope.launch {
             clipboardRepository.saveClip(clean, _settings.value.clipboardHistoryLimit)
             if (pinned) {
@@ -569,7 +587,12 @@ class KeyboardController(
 
     fun onSystemClipboardChanged(text: String?) {
         if (text.isNullOrBlank()) return
-        _uiState.update { it.copy(recentSystemClip = text) }
+        _uiState.update {
+            it.copy(
+                recentSystemClip = text,
+                hasPendingQuickPaste = true
+            )
+        }
         scope.launch {
             clipboardRepository.saveClip(text, _settings.value.clipboardHistoryLimit)
         }

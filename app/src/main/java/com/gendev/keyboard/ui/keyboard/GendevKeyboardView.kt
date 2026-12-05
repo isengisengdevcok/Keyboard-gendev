@@ -131,7 +131,7 @@ fun GendevKeyboardView(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val isCompactWidth = maxWidth < 340.dp || settings.oneHandedMode != OneHandedMode.OFF
 
-            val latestClip = uiState.recentSystemClip ?: clipboardEntries.firstOrNull()?.text
+            val pendingClip = if (uiState.hasPendingQuickPaste) uiState.recentSystemClip else null
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 SuggestionAndToolbarStrip(
@@ -139,7 +139,7 @@ fun GendevKeyboardView(
                     oneHandedMode = settings.oneHandedMode,
                     palette = palette,
                     controller = controller,
-                    latestClipText = latestClip
+                    latestClipText = pendingClip
                 )
 
                 AnimatedVisibility(visible = showQuickPunctuation) {

@@ -93,154 +93,146 @@ fun SuggestionAndToolbarStrip(
     oneHandedMode: OneHandedMode,
     palette: KeyboardPalette,
     controller: KeyboardController,
-    latestClipText: String? = uiState.recentSystemClip
+    latestClipText: String? = if (uiState.hasPendingQuickPaste) uiState.recentSystemClip else null
 ) {
-    val activeClip = latestClipText?.takeIf { it.isNotBlank() }
-    val smartAnalysis = remember(activeClip) {
-        activeClip?.let { SmartClipboardEngine.analyze(it) }
+    val activeClip = latestClipText?.takeIf {
+        it.isNotBlank() && uiState.hasPendingQuickPaste && !uiState.isPasswordMode
     }
 
-    Surface(
-        color = palette.toolbarBg,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-    ) {
-        when {
-            uiState.isPasswordMode -> {
-                Row(
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // One-time "Tempel" bar positioned ABOVE all toolbar tabs.
+        // Hides the copied text itself (only shows "Tempel") and disappears immediately once pasted.
+        if (activeClip != null && uiState.activePanel == KeyboardPanel.NONE) {
+            Surface(
+                color = palette.toolbarBg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Surface(
+                        onClick = { controller.onPasteQuickClip(activeClip) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.accentBg,
+                        modifier = Modifier
+                            .height(28.dp)
+                            .testTag("toolbar_quick_paste")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = palette.accentBg,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Mode Sandi Privat • Aman & Lokal",
-                            color = palette.keySubText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ToolbarIconButton(
-                            icon = Icons.Rounded.OpenWith,
-                            contentDescription = stringResource(R.string.cd_text_edit),
-                            isActive = uiState.activePanel == KeyboardPanel.TEXT_EDIT,
-                            palette = palette,
-                            onClick = { controller.onTogglePanel(KeyboardPanel.TEXT_EDIT) }
-                        )
-                        ToolbarIconButton(
-                            icon = Icons.Rounded.Settings,
-                            contentDescription = stringResource(R.string.cd_settings),
-                            isActive = false,
-                            palette = palette,
-                            onClick = { controller.onOpenSettings() }
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentPaste,
+                                contentDescription = "Tempel",
+                                tint = palette.accentContent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Tempel",
+                                color = palette.accentContent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
+            HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+        }
 
-            else -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // 1. Smart OTP 1-Tap Extraction Chip if copied text contains an OTP/code
-                    val otpCode = smartAnalysis?.extractedOtp
-                    if (!otpCode.isNullOrBlank() && uiState.activePanel == KeyboardPanel.NONE) {
-                        Surface(
-                            onClick = { controller.onPasteQuickClip(otpCode) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = palette.accentBg,
-                            modifier = Modifier
-                                .height(30.dp)
-                                .testTag("toolbar_smart_otp")
+        // Main Toolbar Tabs Row (clean, never crowded by copied text)
+        Surface(
+            color = palette.toolbarBg,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+        ) {
+            when {
+                uiState.isPasswordMode -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Key,
-                                    contentDescription = "Tempel OTP",
-                                    tint = palette.accentContent,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "OTP: $otpCode",
-                                    color = palette.accentContent,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = palette.accentBg,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Mode Sandi Privat • Aman & Lokal",
+                                color = palette.keySubText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            ToolbarIconButton(
+                                icon = Icons.Rounded.OpenWith,
+                                contentDescription = stringResource(R.string.cd_text_edit),
+                                isActive = uiState.activePanel == KeyboardPanel.TEXT_EDIT,
+                                palette = palette,
+                                onClick = { controller.onTogglePanel(KeyboardPanel.TEXT_EDIT) }
+                            )
+                            ToolbarIconButton(
+                                icon = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.cd_settings),
+                                isActive = false,
+                                palette = palette,
+                                onClick = { controller.onOpenSettings() }
+                            )
                         }
                     }
+                }
 
-                    // 2. Instant 1-Tap Quick Copy & Quick Paste Pills right on the main bar
-                    if (!activeClip.isNullOrBlank() && uiState.activePanel == KeyboardPanel.NONE) {
-                        Surface(
-                            onClick = { controller.onPasteQuickClip(activeClip) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = palette.accentSoftBg,
-                            border = BorderStroke(0.7.dp, palette.accentBg.copy(alpha = 0.5f)),
-                            modifier = Modifier
-                                .height(30.dp)
-                                .widthIn(max = 138.dp)
-                                .testTag("toolbar_quick_paste")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentPaste,
-                                    contentDescription = "Tempel cepat",
-                                    tint = palette.accentBg,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = activeClip.replace("\n", " "),
-                                    color = palette.accentBg,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                else -> {
+                    val rowMod = if (uiState.isEmailOrUrlField) {
+                        Modifier
+                            .fillMaxSize()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 6.dp)
+                    } else {
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp)
                     }
-
-                    // 1-Tap Quick Copy Button (copies selection or full field text immediately)
-                    ToolbarIconButton(
-                        icon = Icons.Rounded.ContentCopy,
-                        contentDescription = "Salin Cepat",
-                        isActive = false,
-                        palette = palette,
-                        testTag = "toolbar_quick_copy",
-                        onClick = { controller.onTextEditCopy() }
-                    )
+                    Row(
+                        modifier = rowMod,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = if (uiState.isEmailOrUrlField) {
+                            Arrangement.spacedBy(4.dp)
+                        } else {
+                            Arrangement.SpaceBetween
+                        }
+                    ) {
+                        // 1-Tap Quick Copy Button (copies selection or full field text immediately)
+                        ToolbarIconButton(
+                            icon = Icons.Rounded.ContentCopy,
+                            contentDescription = "Salin Cepat",
+                            isActive = false,
+                            palette = palette,
+                            testTag = "toolbar_quick_copy",
+                            onClick = { controller.onTextEditCopy() }
+                        )
 
                     // Instant Email/URL domain pills when focused in Email/URI fields
                     if (uiState.isEmailOrUrlField && uiState.activePanel == KeyboardPanel.NONE) {
@@ -360,6 +352,7 @@ fun SuggestionAndToolbarStrip(
                 }
             }
         }
+    }
     }
 }
 
