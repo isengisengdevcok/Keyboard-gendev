@@ -13,8 +13,9 @@ import com.gendev.keyboard.data.repository.ClipboardRepository
 import com.gendev.keyboard.data.repository.DictionaryRepository
 import com.gendev.keyboard.data.repository.SettingsRepository
 import com.gendev.keyboard.data.repository.WordSuggestion
-import com.gendev.keyboard.model.KeyboardLanguage
 import com.gendev.keyboard.model.KeyboardSettings
+import com.gendev.keyboard.model.SmartClipboardEngine
+import com.gendev.keyboard.model.VibrationStrength
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,11 +23,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/**
+ * Ultra-fast, zero-lag IME controller engineered for instantaneous keystroke dispatch.
+ * Eliminates per-keystroke dictionary scanning, edit-distance loops, and redundant IPC calls.
+ */
 class KeyboardController(
     private val context: Context,
     private val bridge: InputTargetBridge,
     private val settingsRepository: SettingsRepository,
-    private val dictionaryRepository: DictionaryRepository,
+    @Suppress("UNUSED_PARAMETER")
+    private val dictionaryRepository: DictionaryRepository? = null,
     private val clipboardRepository: ClipboardRepository,
     private val scope: CoroutineScope,
     private val onStartVoiceInput: (() -> Unit)? = null,
@@ -58,19 +64,34 @@ class KeyboardController(
         }
     }
 
+    private val hasHardwareVibrator: Boolean by lazy {
+        runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
+    }
+
+    // Pre-cached VibrationEffects eliminate per-keystroke allocations
+    private val normalWaveEffects: Map<VibrationStrength, VibrationEffect> by lazy {
+        VibrationStrength.entries.associateWith { s ->
+            VibrationEffect.createOneShot(s.durationMs, s.amplitude)
+        }
+    }
+
+    private val specialWaveEffects: Map<VibrationStrength, VibrationEffect> by lazy {
+        VibrationStrength.entries.associateWith { s ->
+            VibrationEffect.createOneShot(s.durationMs + 4L, s.amplitude)
+        }
+    }
+
     private val audioManager: AudioManager? by lazy {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
 
     init {
-        dictionaryRepository.ensureLoaded()
         scope.launch {
             settingsRepository.settings.collect { latest ->
                 val prevLang = _settings.value.primaryLanguage
                 _settings.value = latest
                 if (prevLang != latest.primaryLanguage) {
                     _uiState.update { it.copy(activeLanguage = latest.primaryLanguage) }
-                    refreshSuggestions()
                 }
             }
         }
@@ -145,13 +166,11 @@ class KeyboardController(
                 isSelectionMode = false
             )
         }
-        refreshSuggestions()
     }
 
     fun onUpdateSelection(hasSelection: Boolean) {
         _uiState.update { it.copy(hasSelection = hasSelection) }
         updateAutoCapIfNeeded()
-        refreshSuggestions()
     }
 
     fun onCharacterKey(rawChar: String) {
@@ -168,22 +187,15 @@ class KeyboardController(
             rawChar
         }
 
-        // Auto-space handling after sentence-ending punctuation
-        val isSentencePunctuation = charToCommit in setOf(",", ".", "!", "?", ";", ":")
+        val isSentencePunctuation = charToCommit.length == 1 && charToCommit[0] in SENTENCE_PUNCTUATION
         if (isSentencePunctuation &&
             _settings.value.autoSpaceAfterPunctuation &&
             !state.isPasswordMode &&
             !state.isEmailOrUrlField &&
             state.layoutMode != KeyboardLayoutMode.NUMERIC
         ) {
-            val before = bridge.getTextBeforeCursor(40)
-            // If user just typed a letter/digit before punctuation, insert punctuation + space
-            if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in setOf('.', ',', '!', '?', ':', ';')) {
-                // Also learn the completed full word before punctuation if permitted
-                val wordBefore = extractTrailingWord(before)
-                if (wordBefore.isNotEmpty()) {
-                    maybeLearnWord(wordBefore)
-                }
+            val before = bridge.getTextBeforeCursor(2)
+            if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in SENTENCE_PUNCTUATION) {
                 bridge.commitText("$charToCommit ")
                 justInsertedAutoSpace = true
             } else {
@@ -193,7 +205,6 @@ class KeyboardController(
             bridge.commitText(charToCommit)
         }
 
-        // Update Shift state after letter or punctuation
         if (charToCommit.length == 1 && charToCommit[0].isLetter()) {
             if (state.shiftState == ShiftState.SINGLE_SHIFT) {
                 _uiState.update { it.copy(shiftState = ShiftState.OFF) }
@@ -201,8 +212,6 @@ class KeyboardController(
         } else {
             updateAutoCapIfNeeded()
         }
-
-        refreshSuggestions()
     }
 
     fun onShiftTap() {
@@ -239,20 +248,19 @@ class KeyboardController(
             bridge.deleteCharsBeforeCursor(1)
         }
         updateAutoCapIfNeeded()
-        refreshSuggestions()
     }
 
     fun onBackspaceWordDelete() {
         performKeyFeedback(isSpecial = true)
         justInsertedAutoSpace = false
         if (bridge.deleteSelectionIfAny()) {
-            refreshSuggestions()
+            updateAutoCapIfNeeded()
             return
         }
-        val before = bridge.getTextBeforeCursor(48)
+        val before = bridge.getTextBeforeCursor(32)
         if (before.isEmpty()) {
             bridge.deleteCharsBeforeCursor(1)
-            refreshSuggestions()
+            updateAutoCapIfNeeded()
             return
         }
         var idx = before.length
@@ -261,26 +269,24 @@ class KeyboardController(
         val deleteCount = (before.length - idx).coerceAtLeast(1)
         bridge.deleteCharsBeforeCursor(deleteCount)
         updateAutoCapIfNeeded()
-        refreshSuggestions()
     }
 
     fun onSpaceTap() {
         performKeyFeedback(isSpecial = true)
         val state = _uiState.value
         val now = System.currentTimeMillis()
-        val before = bridge.getTextBeforeCursor(48)
+        val before = bridge.getTextBeforeCursor(4)
 
-        // Avoid inserting a duplicate space immediately after punctuation auto-space
+        // Prevent duplicate space immediately after auto-space punctuation
         if (justInsertedAutoSpace && before.endsWith(" ")) {
             justInsertedAutoSpace = false
             lastSpaceTapTime = now
             updateAutoCapIfNeeded()
-            refreshSuggestions()
             return
         }
         justInsertedAutoSpace = false
 
-        // Double-space period shortcut (when not password/numeric/URL)
+        // Double-space period shortcut
         if (_settings.value.doubleSpacePeriod &&
             !state.isPasswordMode &&
             !state.isEmailOrUrlField &&
@@ -293,45 +299,17 @@ class KeyboardController(
             bridge.replaceTrailingWord(1, ". ")
             lastSpaceTapTime = 0L
             updateAutoCapIfNeeded()
-            refreshSuggestions()
             return
         }
         lastSpaceTapTime = now
 
-        val trailingWord = extractTrailingWord(before)
-        if (trailingWord.isNotEmpty()) {
-            // Auto-correct if enabled and safe
-            if (_settings.value.autoCorrectEnabled &&
-                _settings.value.predictionsEnabled &&
-                !state.isPasswordMode &&
-                !state.isNoLearningMode &&
-                !state.isEmailOrUrlField
-            ) {
-                val correction = dictionaryRepository.getAutoCorrection(
-                    word = trailingWord,
-                    language = state.activeLanguage
-                )
-                if (correction != null && !correction.equals(trailingWord, ignoreCase = false)) {
-                    bridge.replaceTrailingWord(trailingWord.length, "$correction ")
-                    maybeLearnWord(correction)
-                    updateAutoCapIfNeeded()
-                    refreshSuggestions()
-                    return
-                }
-            }
-            maybeLearnWord(trailingWord)
-        }
-
         bridge.commitText(" ")
         updateAutoCapIfNeeded()
-        refreshSuggestions()
     }
 
     fun onCursorSwipeStep(direction: CursorDirection) {
         justInsertedAutoSpace = false
         bridge.moveCursor(direction = direction, extendSelection = _uiState.value.isSelectionMode)
-        updateAutoCapIfNeeded()
-        refreshSuggestions()
     }
 
     fun onEnterTap() {
@@ -339,27 +317,22 @@ class KeyboardController(
         justInsertedAutoSpace = false
         lastSpaceTapTime = 0L
         val state = _uiState.value
-        val trailingWord = extractTrailingWord(bridge.getTextBeforeCursor(40))
-        if (trailingWord.isNotEmpty()) {
-            maybeLearnWord(trailingWord)
-        }
         bridge.sendEnterActionOrNewline(state.enterAction, state.isMultilineField)
         updateAutoCapIfNeeded()
-        refreshSuggestions()
     }
 
     fun onSuggestionTap(suggestion: WordSuggestion) {
         performKeyFeedback(isSpecial = false)
         justInsertedAutoSpace = false
-        val currentWord = _uiState.value.currentWord
-        if (currentWord.isNotEmpty()) {
-            bridge.replaceTrailingWord(currentWord.length, "${suggestion.text} ")
-        } else {
-            bridge.commitText("${suggestion.text} ")
-        }
-        maybeLearnWord(suggestion.text)
+        bridge.commitText("${suggestion.text} ")
         updateAutoCapIfNeeded()
-        refreshSuggestions()
+    }
+
+    fun onQuickSnippetTap(snippet: String) {
+        performKeyFeedback(isSpecial = false)
+        justInsertedAutoSpace = false
+        bridge.commitText(snippet)
+        updateAutoCapIfNeeded()
     }
 
     fun onLanguageToggle() {
@@ -369,7 +342,6 @@ class KeyboardController(
         scope.launch {
             settingsRepository.setPrimaryLanguage(next)
         }
-        refreshSuggestions()
     }
 
     fun onLanguageLongPress() {
@@ -402,6 +374,11 @@ class KeyboardController(
         performKeyFeedback(isSpecial = false)
         bridge.commitText(entry.text)
         _uiState.update { it.copy(activePanel = KeyboardPanel.NONE) }
+    }
+
+    fun onPasteQuickClip(text: String) {
+        performKeyFeedback(isSpecial = false)
+        bridge.commitText(text)
     }
 
     fun onToggleClipboardPin(entry: ClipboardEntry) {
@@ -455,19 +432,80 @@ class KeyboardController(
 
     fun onTextEditCopy() {
         performKeyFeedback(isSpecial = true)
-        bridge.copySelection()
+        val snapshot = bridge.getFullOrSurroundingText(2048)
+        val copied = bridge.copySelection()
+        if (copied && snapshot.isNotBlank() && !_uiState.value.isPasswordMode) {
+            onSystemClipboardChanged(snapshot)
+        }
     }
 
     fun onTextEditCut() {
         performKeyFeedback(isSpecial = true)
-        bridge.cutSelection()
-        refreshSuggestions()
+        val snapshot = bridge.getFullOrSurroundingText(2048)
+        val cut = bridge.cutSelection()
+        if (cut && snapshot.isNotBlank() && !_uiState.value.isPasswordMode) {
+            onSystemClipboardChanged(snapshot)
+        }
+        updateAutoCapIfNeeded()
     }
 
     fun onTextEditPaste() {
         performKeyFeedback(isSpecial = true)
-        bridge.pasteFromSystem()
-        refreshSuggestions()
+        val recent = _uiState.value.recentSystemClip ?: _clipboardEntries.value.firstOrNull()?.text
+        if (!recent.isNullOrEmpty() && bridge is PreviewInputTargetBridge) {
+            bridge.commitText(recent)
+        } else {
+            bridge.pasteFromSystem()
+        }
+        updateAutoCapIfNeeded()
+    }
+
+    fun onTextEditUndo() {
+        performKeyFeedback(isSpecial = true)
+        bridge.undo()
+        updateAutoCapIfNeeded()
+    }
+
+    fun onTextEditRedo() {
+        performKeyFeedback(isSpecial = true)
+        bridge.redo()
+        updateAutoCapIfNeeded()
+    }
+
+    fun onTransformUppercase() {
+        performKeyFeedback(isSpecial = true)
+        bridge.replaceSelectionOrAll { it.uppercase() }
+    }
+
+    fun onTransformLowercase() {
+        performKeyFeedback(isSpecial = true)
+        bridge.replaceSelectionOrAll { it.lowercase() }
+    }
+
+    fun onTransformTitleCase() {
+        performKeyFeedback(isSpecial = true)
+        bridge.replaceSelectionOrAll { SmartClipboardEngine.toTitleCase(it) }
+    }
+
+    fun onTransformCleanSpaces() {
+        performKeyFeedback(isSpecial = true)
+        bridge.replaceSelectionOrAll { SmartClipboardEngine.cleanExtraSpaces(it) }
+    }
+
+    fun onSaveCustomClip(text: String, pinned: Boolean = true) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        performKeyFeedback(isSpecial = true)
+        _uiState.update { it.copy(recentSystemClip = clean) }
+        scope.launch {
+            clipboardRepository.saveClip(clean, _settings.value.clipboardHistoryLimit)
+            if (pinned) {
+                val latest = _clipboardEntries.value.firstOrNull { it.text == clean }
+                if (latest != null && !latest.isPinned) {
+                    clipboardRepository.togglePin(latest)
+                }
+            }
+        }
     }
 
     fun onOpenSettings() {
@@ -489,7 +527,6 @@ class KeyboardController(
         val before = bridge.getTextBeforeCursor(2)
         val prefix = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
         bridge.commitText("$prefix${text.trim()} ")
-        refreshSuggestions()
     }
 
     fun onSystemClipboardChanged(text: String?) {
@@ -509,82 +546,37 @@ class KeyboardController(
             return
         }
         val shouldCap = bridge.getCursorCapsMode(state.currentInputType) != 0
-        _uiState.update {
-            it.copy(shiftState = if (shouldCap) ShiftState.SINGLE_SHIFT else ShiftState.OFF)
+        val target = if (shouldCap) ShiftState.SINGLE_SHIFT else ShiftState.OFF
+        if (state.shiftState != target) {
+            _uiState.update { it.copy(shiftState = target) }
         }
-    }
-
-    private fun refreshSuggestions() {
-        val state = _uiState.value
-        if (state.isPasswordMode || state.isNoLearningMode || !_settings.value.predictionsEnabled ||
-            state.layoutMode != KeyboardLayoutMode.LETTERS
-        ) {
-            _uiState.update { it.copy(suggestions = emptyList(), currentWord = "") }
-            return
-        }
-
-        val before = bridge.getTextBeforeCursor(40)
-        val word = extractTrailingWord(before)
-        if (word.isEmpty()) {
-            _uiState.update { it.copy(suggestions = emptyList(), currentWord = "") }
-            return
-        }
-
-        val list = dictionaryRepository.getSuggestions(
-            prefix = word,
-            language = state.activeLanguage,
-            includeCorrections = _settings.value.autoCorrectEnabled
-        )
-        _uiState.update { it.copy(suggestions = list, currentWord = word) }
-    }
-
-    private fun maybeLearnWord(word: String) {
-        val state = _uiState.value
-        if (state.isPasswordMode || state.isNoLearningMode) return
-        if (!_settings.value.learnUserWords || !_settings.value.predictionsEnabled) return
-        scope.launch {
-            dictionaryRepository.learnWord(word, state.activeLanguage)
-        }
-    }
-
-    private fun extractTrailingWord(before: String): String {
-        if (before.isEmpty()) return ""
-        var i = before.length - 1
-        while (i >= 0 && (before[i].isLetter() || before[i] == '\'' || before[i] == '-')) {
-            i--
-        }
-        return before.substring(i + 1)
     }
 
     private fun performKeyFeedback(isSpecial: Boolean) {
         val currentSettings = _settings.value
-        if (currentSettings.hapticEnabled) {
-            val v = vibrator
-            if (v?.hasVibrator() == true) {
-                val duration = if (isSpecial) {
-                    currentSettings.vibrationStrength.durationMs + 4L
-                } else {
-                    currentSettings.vibrationStrength.durationMs
-                }
-                v.vibrate(
-                    VibrationEffect.createOneShot(
-                        duration,
-                        currentSettings.vibrationStrength.amplitude
-                    )
-                )
+        if (currentSettings.hapticEnabled && hasHardwareVibrator) {
+            val effect = if (isSpecial) {
+                specialWaveEffects[currentSettings.vibrationStrength]
+            } else {
+                normalWaveEffects[currentSettings.vibrationStrength]
+            }
+            if (effect != null) {
+                runCatching { vibrator?.vibrate(effect) }
             }
         }
         if (currentSettings.soundEnabled) {
-            val effect = if (isSpecial) {
+            val sound = if (isSpecial) {
                 AudioManager.FX_KEYPRESS_STANDARD
             } else {
                 AudioManager.FX_KEY_CLICK
             }
-            audioManager?.playSoundEffect(effect, -1f)
+            runCatching { audioManager?.playSoundEffect(sound, -1f) }
         }
     }
 
     companion object {
+        private val SENTENCE_PUNCTUATION = charArrayOf(',', '.', '!', '?', ';', ':')
+
         fun isPasswordInputType(inputClass: Int, variation: Int): Boolean {
             if (inputClass == InputType.TYPE_CLASS_TEXT) {
                 return variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||

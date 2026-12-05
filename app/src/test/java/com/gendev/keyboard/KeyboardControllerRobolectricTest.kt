@@ -161,4 +161,31 @@ class KeyboardControllerRobolectricTest {
         controller.onUpdateSelection(hasSelection = false)
         assertEquals(ShiftState.SINGLE_SHIFT, controller.uiState.value.shiftState)
     }
+
+    @Test
+    fun `smart clipboard engine extracts OTP, URL, and transforms text case and undo`() {
+        val otpAnalysis = com.gendev.keyboard.model.SmartClipboardEngine.analyze(
+            "Jangan berikan kode verifikasi OTP 849201 ini kepada siapa pun."
+        )
+        assertEquals("849201", otpAnalysis.extractedOtp)
+        assertEquals(com.gendev.keyboard.model.SmartClipCategory.OTP, otpAnalysis.primaryCategory)
+
+        controller.onStartInput(
+            EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT
+            }
+        )
+        bridge.commitText("halo dunia")
+        controller.onTransformUppercase()
+        assertEquals("HALO DUNIA", bridge.fieldValue.value.text)
+
+        controller.onTransformTitleCase()
+        assertEquals("Halo Dunia", bridge.fieldValue.value.text)
+
+        controller.onTextEditUndo()
+        assertEquals("HALO DUNIA", bridge.fieldValue.value.text)
+
+        controller.onTextEditRedo()
+        assertEquals("Halo Dunia", bridge.fieldValue.value.text)
+    }
 }

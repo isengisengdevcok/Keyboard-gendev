@@ -12,20 +12,32 @@ import kotlinx.coroutines.flow.update
 
 /**
  * Local InputTargetBridge used by the interactive keyboard preview & test pad inside MainActivity.
- * Allows testing every keyboard feature (typing, delete, suggestions, selection, copy/cut/paste)
- * directly on the live preview before or after switching system IME.
+ * Supports full Undo/Redo history, smart Copy/Cut All fallback, and 1-tap text transformations.
  */
 class PreviewInputTargetBridge(
     private val context: Context,
     private val onSwitchImeRequested: () -> Unit = {},
     private val onOpenSettingsRequested: () -> Unit = {},
-    private val onActionPerformed: (String) -> Unit = {}
+    private val onActionPerformed: (String) -> Unit = {},
+    private val onClipCaptured: (String) -> Unit = {}
 ) : InputTargetBridge {
 
     private val _fieldValue = MutableStateFlow(TextFieldValue(""))
     val fieldValue: StateFlow<TextFieldValue> = _fieldValue.asStateFlow()
 
+    private val undoStack = ArrayDeque<TextFieldValue>()
+    private val redoStack = ArrayDeque<TextFieldValue>()
+
+    private fun pushUndoSnapshot(current: TextFieldValue) {
+        if (undoStack.lastOrNull()?.text != current.text) {
+            if (undoStack.size >= 30) undoStack.removeFirst()
+            undoStack.addLast(current)
+            redoStack.clear()
+        }
+    }
+
     fun updateFromTextField(newValue: TextFieldValue) {
+        pushUndoSnapshot(_fieldValue.value)
         _fieldValue.value = newValue
     }
 
@@ -51,6 +63,7 @@ class PreviewInputTargetBridge(
 
     override fun commitText(text: String) {
         _fieldValue.update { current ->
+            pushUndoSnapshot(current)
             val min = current.selection.min.coerceIn(0, current.text.length)
             val max = current.selection.max.coerceIn(0, current.text.length)
             val newText = current.text.replaceRange(min, max, text)
@@ -61,6 +74,7 @@ class PreviewInputTargetBridge(
 
     override fun replaceTrailingWord(oldLength: Int, newText: String) {
         _fieldValue.update { current ->
+            pushUndoSnapshot(current)
             val min = current.selection.min.coerceIn(0, current.text.length)
             val max = current.selection.max.coerceIn(0, current.text.length)
             val replaceStart = (min - oldLength).coerceAtLeast(0)
@@ -75,9 +89,11 @@ class PreviewInputTargetBridge(
             val min = current.selection.min.coerceIn(0, current.text.length)
             val max = current.selection.max.coerceIn(0, current.text.length)
             if (min != max) {
+                pushUndoSnapshot(current)
                 val updated = current.text.removeRange(min, max)
                 TextFieldValue(updated, TextRange(min))
             } else if (min > 0) {
+                pushUndoSnapshot(current)
                 val deleteStart = (min - count).coerceAtLeast(0)
                 val updated = current.text.removeRange(deleteStart, min)
                 TextFieldValue(updated, TextRange(deleteStart))
@@ -90,6 +106,7 @@ class PreviewInputTargetBridge(
     override fun deleteSelectionIfAny(): Boolean {
         val current = _fieldValue.value
         if (current.selection.collapsed) return false
+        pushUndoSnapshot(current)
         val min = current.selection.min.coerceIn(0, current.text.length)
         val max = current.selection.max.coerceIn(0, current.text.length)
         _fieldValue.value = TextFieldValue(
@@ -129,22 +146,37 @@ class PreviewInputTargetBridge(
         }
     }
 
-    override fun copySelection() {
-        val selected = getSelectedText()
+    override fun copySelection(): Boolean {
+        val selected = getSelectedText().ifEmpty { _fieldValue.value.text }
         if (selected.isNotEmpty()) {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             cm?.setPrimaryClip(ClipData.newPlainText("Gendev Preview", selected))
-            onActionPerformed("Teks disalin ke clipboard")
+            onClipCaptured(selected)
+            onActionPerformed("Disalin ke Clipboard Pintar")
+            return true
         }
+        return false
     }
 
-    override fun cutSelection() {
+    override fun cutSelection(): Boolean {
         val selected = getSelectedText()
         if (selected.isNotEmpty()) {
             copySelection()
             deleteSelectionIfAny()
-            onActionPerformed("Teks dipotong")
+            onActionPerformed("Teks terpilih dipotong")
+            return true
         }
+        val full = _fieldValue.value.text
+        if (full.isNotEmpty()) {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("Gendev Preview", full))
+            onClipCaptured(full)
+            pushUndoSnapshot(_fieldValue.value)
+            _fieldValue.value = TextFieldValue("")
+            onActionPerformed("Semua teks dipotong ke Clipboard")
+            return true
+        }
+        return false
     }
 
     override fun pasteFromSystem() {
@@ -153,6 +185,47 @@ class PreviewInputTargetBridge(
         if (!text.isNullOrEmpty()) {
             commitText(text)
         }
+    }
+
+    override fun undo() {
+        val previous = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(_fieldValue.value)
+        _fieldValue.value = previous
+    }
+
+    override fun redo() {
+        val next = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(_fieldValue.value)
+        _fieldValue.value = next
+    }
+
+    override fun getFullOrSurroundingText(maxChars: Int): String {
+        val selected = getSelectedText()
+        return selected.ifEmpty { _fieldValue.value.text.take(maxChars) }
+    }
+
+    override fun replaceSelectionOrAll(transform: (String) -> String): Boolean {
+        val current = _fieldValue.value
+        if (current.text.isEmpty()) return false
+        pushUndoSnapshot(current)
+        if (!current.selection.collapsed) {
+            val min = current.selection.min.coerceIn(0, current.text.length)
+            val max = current.selection.max.coerceIn(0, current.text.length)
+            val sub = current.text.substring(min, max)
+            val transformed = transform(sub)
+            val updated = current.text.replaceRange(min, max, transformed)
+            _fieldValue.value = TextFieldValue(
+                text = updated,
+                selection = TextRange(min, min + transformed.length)
+            )
+        } else {
+            val transformed = transform(current.text)
+            _fieldValue.value = TextFieldValue(
+                text = transformed,
+                selection = TextRange(transformed.length)
+            )
+        }
+        return true
     }
 
     override fun getCursorCapsMode(inputType: Int): Int {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -29,13 +30,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
@@ -71,7 +75,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.gendev.keyboard.data.db.ClipboardEntry
-import com.gendev.keyboard.data.repository.WordSuggestion
 import com.gendev.keyboard.ime.CursorDirection
 import com.gendev.keyboard.ime.KeyboardController
 import com.gendev.keyboard.ime.KeyboardLayoutMode
@@ -79,16 +82,22 @@ import com.gendev.keyboard.ime.KeyboardPanel
 import com.gendev.keyboard.ime.KeyboardUiState
 import com.gendev.keyboard.model.EmojiCatalog
 import com.gendev.keyboard.model.OneHandedMode
+import com.gendev.keyboard.model.SmartClipCategory
+import com.gendev.keyboard.model.SmartClipboardEngine
+
+private val EMAIL_URL_SNIPPETS = listOf("@gmail.com", ".com", ".id", "https://", ".co.id")
 
 @Composable
 fun SuggestionAndToolbarStrip(
     uiState: KeyboardUiState,
     oneHandedMode: OneHandedMode,
     palette: KeyboardPalette,
-    controller: KeyboardController
+    controller: KeyboardController,
+    latestClipText: String? = uiState.recentSystemClip
 ) {
-    var forceShowToolbar by remember(uiState.currentWord, uiState.suggestions) {
-        mutableStateOf(false)
+    val activeClip = latestClipText?.takeIf { it.isNotBlank() }
+    val smartAnalysis = remember(activeClip) {
+        activeClip?.let { SmartClipboardEngine.analyze(it) }
     }
 
     Surface(
@@ -98,7 +107,7 @@ fun SuggestionAndToolbarStrip(
             .height(44.dp)
     ) {
         when {
-            uiState.isPasswordMode || uiState.isNoLearningMode -> {
+            uiState.isPasswordMode -> {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -117,7 +126,7 @@ fun SuggestionAndToolbarStrip(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Mode Privat • Prediksi nonaktif",
+                            text = "Mode Sandi Privat • Aman & Lokal",
                             color = palette.keySubText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -145,38 +154,6 @@ fun SuggestionAndToolbarStrip(
                 }
             }
 
-            uiState.suggestions.isNotEmpty() && !forceShowToolbar && uiState.activePanel == KeyboardPanel.NONE -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { forceShowToolbar = true },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Tampilkan toolbar",
-                            tint = palette.keySubText,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    uiState.suggestions.forEachIndexed { index, suggestion ->
-                        SuggestionChip(
-                            suggestion = suggestion,
-                            isPrimary = index == 0,
-                            palette = palette,
-                            onClick = { controller.onSuggestionTap(suggestion) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 3.dp)
-                        )
-                    }
-                }
-            }
-
             else -> {
                 Row(
                     modifier = Modifier
@@ -186,23 +163,112 @@ fun SuggestionAndToolbarStrip(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (forceShowToolbar && uiState.suggestions.isNotEmpty() && uiState.activePanel == KeyboardPanel.NONE) {
-                        ToolbarIconButton(
-                            icon = Icons.Rounded.AutoAwesome,
-                            contentDescription = "Kembali ke saran kata",
-                            isActive = true,
-                            palette = palette,
-                            onClick = { forceShowToolbar = false }
-                        )
+                    // 1. Smart OTP 1-Tap Extraction Chip if copied text contains an OTP/code
+                    val otpCode = smartAnalysis?.extractedOtp
+                    if (!otpCode.isNullOrBlank() && uiState.activePanel == KeyboardPanel.NONE) {
+                        Surface(
+                            onClick = { controller.onPasteQuickClip(otpCode) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = palette.accentBg,
+                            modifier = Modifier
+                                .height(30.dp)
+                                .testTag("toolbar_smart_otp")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = "Tempel OTP",
+                                    tint = palette.accentContent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "OTP: $otpCode",
+                                    color = palette.accentContent,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
+
+                    // 2. Instant 1-Tap Quick Copy & Quick Paste Pills right on the main bar
+                    if (!activeClip.isNullOrBlank() && uiState.activePanel == KeyboardPanel.NONE) {
+                        Surface(
+                            onClick = { controller.onPasteQuickClip(activeClip) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = palette.accentSoftBg,
+                            border = BorderStroke(0.7.dp, palette.accentBg.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .height(30.dp)
+                                .widthIn(max = 138.dp)
+                                .testTag("toolbar_quick_paste")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentPaste,
+                                    contentDescription = "Tempel cepat",
+                                    tint = palette.accentBg,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = activeClip.replace("\n", " "),
+                                    color = palette.accentBg,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // 1-Tap Quick Copy Button (copies selection or full field text immediately)
                     ToolbarIconButton(
-                        icon = Icons.Rounded.EmojiEmotions,
-                        contentDescription = stringResource(R.string.cd_emoji),
-                        isActive = uiState.activePanel == KeyboardPanel.EMOJI,
+                        icon = Icons.Rounded.ContentCopy,
+                        contentDescription = "Salin Cepat",
+                        isActive = false,
                         palette = palette,
-                        testTag = "toolbar_emoji",
-                        onClick = { controller.onTogglePanel(KeyboardPanel.EMOJI) }
+                        testTag = "toolbar_quick_copy",
+                        onClick = { controller.onTextEditCopy() }
                     )
+
+                    // Instant Email/URL domain pills when focused in Email/URI fields
+                    if (uiState.isEmailOrUrlField && uiState.activePanel == KeyboardPanel.NONE) {
+                        EMAIL_URL_SNIPPETS.forEach { snippet ->
+                            Surface(
+                                onClick = { controller.onQuickSnippetTap(snippet) },
+                                shape = RoundedCornerShape(9.dp),
+                                color = palette.keyBg,
+                                border = BorderStroke(0.5.dp, palette.keyBorder),
+                                modifier = Modifier.height(29.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = snippet,
+                                        color = palette.keyText,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     ToolbarIconButton(
                         icon = Icons.Rounded.ContentPaste,
                         contentDescription = stringResource(R.string.cd_clipboard),
@@ -218,6 +284,14 @@ fun SuggestionAndToolbarStrip(
                         palette = palette,
                         testTag = "toolbar_edit",
                         onClick = { controller.onTogglePanel(KeyboardPanel.TEXT_EDIT) }
+                    )
+                    ToolbarIconButton(
+                        icon = Icons.Rounded.EmojiEmotions,
+                        contentDescription = stringResource(R.string.cd_emoji),
+                        isActive = uiState.activePanel == KeyboardPanel.EMOJI,
+                        palette = palette,
+                        testTag = "toolbar_emoji",
+                        onClick = { controller.onTogglePanel(KeyboardPanel.EMOJI) }
                     )
                     ToolbarIconButton(
                         icon = Icons.Rounded.Dialpad,
@@ -285,40 +359,6 @@ fun SuggestionAndToolbarStrip(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SuggestionChip(
-    suggestion: WordSuggestion,
-    isPrimary: Boolean,
-    palette: KeyboardPalette,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(32.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = if (isPrimary) palette.accentSoftBg else palette.keyBg.copy(alpha = 0.7f),
-        border = if (isPrimary) BorderStroke(0.7.dp, palette.accentBg.copy(alpha = 0.5f)) else null
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = suggestion.text,
-                color = if (isPrimary) palette.accentBg else palette.keyText,
-                fontSize = 13.5.sp,
-                fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -488,17 +528,44 @@ fun EmojiPickerPanel(
     }
 }
 
+/**
+ * Advanced Smart Clipboard Panel with category tabs (Semua, Pin, OTP/Kode, Link, Nomor/Email),
+ * 1-tap extracted token chips (e.g. paste only OTP or URL from a long message),
+ * and quick capture of current field text.
+ */
 @Composable
 fun ClipboardPanel(
     entries: List<ClipboardEntry>,
     panelHeight: Dp,
     palette: KeyboardPalette,
     onPasteEntry: (ClipboardEntry) -> Unit,
+    onPasteRawText: (String) -> Unit,
+    onCopyCurrentField: () -> Unit,
     onTogglePin: (ClipboardEntry) -> Unit,
     onDeleteEntry: (Long) -> Unit,
     onClearUnpinned: () -> Unit,
     onBackToLetters: () -> Unit
 ) {
+    var selectedCategory by remember { mutableStateOf(SmartClipCategory.ALL) }
+
+    val analyzedEntries = remember(entries) {
+        entries.map { entry ->
+            entry to SmartClipboardEngine.analyze(entry.text, entry.isPinned)
+        }
+    }
+
+    val filteredEntries = remember(analyzedEntries, selectedCategory) {
+        when (selectedCategory) {
+            SmartClipCategory.ALL -> analyzedEntries
+            SmartClipCategory.PINNED -> analyzedEntries.filter { it.first.isPinned }
+            SmartClipCategory.OTP -> analyzedEntries.filter { it.second.extractedOtp != null }
+            SmartClipCategory.LINK -> analyzedEntries.filter { it.second.extractedUrl != null }
+            SmartClipCategory.PHONE -> analyzedEntries.filter {
+                it.second.extractedPhone != null || it.second.extractedEmail != null
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -506,10 +573,11 @@ fun ClipboardPanel(
             .background(palette.background)
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
+        // Header Row with Smart Copy Field button, Clear, and Back to ABC
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 6.dp),
+                .padding(bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -520,20 +588,46 @@ fun ClipboardPanel(
                     imageVector = Icons.Rounded.ContentPaste,
                     contentDescription = null,
                     tint = palette.accentBg,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = "Clipboard (${entries.size})",
+                    text = "Clipboard Pintar (${entries.size})",
                     color = palette.keyText,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Surface(
+                    onClick = onCopyCurrentField,
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.keyBg,
+                    border = BorderStroke(0.5.dp, palette.keyBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Salin teks aktif",
+                            tint = palette.accentBg,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "Salin Teks",
+                            color = palette.keyText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
                 if (entries.any { !it.isPinned }) {
                     Surface(
                         onClick = onClearUnpinned,
@@ -541,12 +635,12 @@ fun ClipboardPanel(
                         color = palette.specialKeyBg
                     ) {
                         Text(
-                            text = "Bersihkan",
+                            text = "Hapus",
                             color = palette.keySubText,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -558,17 +652,50 @@ fun ClipboardPanel(
                     Text(
                         text = "ABC",
                         color = palette.accentBg,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
             }
         }
 
-        if (entries.isEmpty()) {
+        // Smart Filter Category Pills (Semua | Pin | OTP/Kode | Link | Nomor/Email)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SmartClipCategory.entries.forEach { cat ->
+                val isSelected = selectedCategory == cat
+                Surface(
+                    onClick = { selectedCategory = cat },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelected) palette.accentBg else palette.specialKeyBg,
+                    border = BorderStroke(
+                        0.5.dp,
+                        if (isSelected) palette.accentBg else palette.keyBorder
+                    )
+                ) {
+                    Text(
+                        text = cat.label,
+                        color = if (isSelected) palette.accentContent else palette.keySubText,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        if (filteredEntries.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -577,9 +704,13 @@ fun ClipboardPanel(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Belum ada teks disalin.\nTeks yang disalin (selain sandi) tersimpan otomatis di perangkat ini.",
+                    text = if (entries.isEmpty()) {
+                        "Belum ada teks tersimpan.\nSalin teks apa pun atau tekan 'Salin Teks' di atas untuk menyimpan otomatis."
+                    } else {
+                        "Tidak ada item di kategori ${selectedCategory.label}."
+                    },
                     color = palette.keySubText,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     textAlign = TextAlign.Center
                 )
             }
@@ -588,51 +719,113 @@ fun ClipboardPanel(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(entries, key = { it.id }) { entry ->
+                items(filteredEntries, key = { it.first.id }) { (entry, analysis) ->
                     Surface(
                         onClick = { onPasteEntry(entry) },
                         shape = RoundedCornerShape(10.dp),
                         color = palette.keyBg,
                         border = BorderStroke(
                             width = if (entry.isPinned) 1.dp else 0.5.dp,
-                            color = if (entry.isPinned) palette.accentBg.copy(alpha = 0.6f) else palette.keyBorder
+                            color = if (entry.isPinned) palette.accentBg.copy(alpha = 0.65f) else palette.keyBorder
                         )
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Text(
-                                text = entry.text,
-                                color = palette.keyText,
-                                fontSize = 13.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { onTogglePin(entry) },
-                                modifier = Modifier.size(34.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PushPin,
-                                    contentDescription = if (entry.isPinned) "Lepas sematan" else "Sematkan",
-                                    tint = if (entry.isPinned) palette.accentBg else palette.keySubText,
-                                    modifier = Modifier.size(16.dp)
+                                if (analysis.primaryCategory != SmartClipCategory.ALL) {
+                                    Surface(
+                                        shape = RoundedCornerShape(5.dp),
+                                        color = palette.accentSoftBg,
+                                        modifier = Modifier.padding(end = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = analysis.primaryCategory.badgeLabel,
+                                            color = palette.accentBg,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = entry.text,
+                                    color = palette.keyText,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                IconButton(
+                                    onClick = { onTogglePin(entry) },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = if (entry.isPinned) "Lepas sematan" else "Sematkan",
+                                        tint = if (entry.isPinned) palette.accentBg else palette.keySubText,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteEntry(entry.id) },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Hapus item",
+                                        tint = palette.keySubText,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
                             }
-                            IconButton(
-                                onClick = { onDeleteEntry(entry.id) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Hapus item",
-                                    tint = palette.keySubText,
-                                    modifier = Modifier.size(16.dp)
-                                )
+
+                            // Smart Extracted Token Chips (e.g. 1-tap paste just OTP or URL from message)
+                            if (analysis.smartTokens.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    analysis.smartTokens.take(3).forEach { (chipLabel, tokenValue) ->
+                                        Surface(
+                                            onClick = { onPasteRawText(tokenValue) },
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = palette.accentSoftBg,
+                                            border = BorderStroke(0.5.dp, palette.accentBg.copy(alpha = 0.5f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AutoFixHigh,
+                                                    contentDescription = null,
+                                                    tint = palette.accentBg,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                                Text(
+                                                    text = "Tempel $chipLabel",
+                                                    color = palette.accentBg,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -642,6 +835,11 @@ fun ClipboardPanel(
     }
 }
 
+/**
+ * Advanced Copy, Paste, Cursor & Smart Text Transformation Panel.
+ * Includes Directional Pad, Selection Lock, Select All, Copy, Cut, Paste, Undo, Redo,
+ * and 1-tap Case/Space Formatting (HURUF BESAR, huruf kecil, Huruf Judul, Rapikan Spasi).
+ */
 @Composable
 fun TextEditPanel(
     isSelectionMode: Boolean,
@@ -655,41 +853,93 @@ fun TextEditPanel(
             .fillMaxWidth()
             .height(panelHeight)
             .background(palette.background)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        // Header + Undo/Redo + ABC button
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Navigasi & Edit Teks",
+                text = "Salin, Tempel & Edit Pintar",
                 color = palette.keyText,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                onClick = onBackToLetters,
-                shape = RoundedCornerShape(8.dp),
-                color = palette.accentSoftBg
-            ) {
-                Text(
-                    text = "ABC",
-                    color = palette.accentBg,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Surface(
+                    onClick = { controller.onTextEditUndo() },
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.specialKeyBg,
+                    border = BorderStroke(0.5.dp, palette.keyBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Undo,
+                            contentDescription = "Undo",
+                            tint = palette.keyText,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Undo",
+                            color = palette.keyText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Surface(
+                    onClick = { controller.onTextEditRedo() },
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.specialKeyBg,
+                    border = BorderStroke(0.5.dp, palette.keyBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Redo,
+                            contentDescription = "Redo",
+                            tint = palette.keyText,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Redo",
+                            color = palette.keyText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onBackToLetters,
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.accentSoftBg
+                ) {
+                    Text(
+                        text = "ABC",
+                        color = palette.accentBg,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
 
-        // Directional Pad + Selection Toggle (flexible height so it never clips)
+        // Directional Pad + Selection Lock
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -711,11 +961,11 @@ fun TextEditPanel(
                 modifier = Modifier
                     .weight(1.1f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 EditActionTile(
                     icon = Icons.Rounded.KeyboardArrowUp,
-                    label = "Atas",
+                    label = "Awal",
                     palette = palette,
                     stacked = false,
                     onClick = { controller.onCursorSwipeStep(CursorDirection.UP) },
@@ -725,7 +975,7 @@ fun TextEditPanel(
                 )
                 EditActionTile(
                     icon = Icons.Rounded.KeyboardArrowDown,
-                    label = "Bawah",
+                    label = "Akhir",
                     palette = palette,
                     stacked = false,
                     onClick = { controller.onCursorSwipeStep(CursorDirection.DOWN) },
@@ -746,7 +996,7 @@ fun TextEditPanel(
             )
             EditActionTile(
                 icon = Icons.Rounded.TextFields,
-                label = if (isSelectionMode) "Aktif" else "Pilih",
+                label = if (isSelectionMode) "Blok: ON" else "Blok Teks",
                 isActive = isSelectionMode,
                 palette = palette,
                 stacked = true,
@@ -757,20 +1007,51 @@ fun TextEditPanel(
             )
         }
 
-        HorizontalDivider(color = palette.divider)
-
-        // Clipboard / Selection Operations
+        // 1-Tap Text Case & Space Formatting Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .height(30.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            FormatChipButton(
+                label = "BESAR",
+                palette = palette,
+                onClick = { controller.onTransformUppercase() },
+                modifier = Modifier.weight(1f)
+            )
+            FormatChipButton(
+                label = "kecil",
+                palette = palette,
+                onClick = { controller.onTransformLowercase() },
+                modifier = Modifier.weight(1f)
+            )
+            FormatChipButton(
+                label = "Judul Kata",
+                palette = palette,
+                onClick = { controller.onTransformTitleCase() },
+                modifier = Modifier.weight(1.1f)
+            )
+            FormatChipButton(
+                label = "Rapikan",
+                palette = palette,
+                onClick = { controller.onTransformCleanSpaces() },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Primary Copy / Cut / Paste / Select All Operations
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             EditActionTile(
                 icon = Icons.Rounded.SelectAll,
                 label = "Semua",
                 palette = palette,
-                stacked = true,
+                stacked = false,
                 onClick = { controller.onTextEditSelectAll() },
                 modifier = Modifier
                     .weight(1f)
@@ -780,7 +1061,7 @@ fun TextEditPanel(
                 icon = Icons.Rounded.ContentCopy,
                 label = "Salin",
                 palette = palette,
-                stacked = true,
+                stacked = false,
                 onClick = { controller.onTextEditCopy() },
                 modifier = Modifier
                     .weight(1f)
@@ -790,7 +1071,7 @@ fun TextEditPanel(
                 icon = Icons.Rounded.ContentCut,
                 label = "Potong",
                 palette = palette,
-                stacked = true,
+                stacked = false,
                 onClick = { controller.onTextEditCut() },
                 modifier = Modifier
                     .weight(1f)
@@ -800,11 +1081,45 @@ fun TextEditPanel(
                 icon = Icons.Rounded.ContentPaste,
                 label = "Tempel",
                 palette = palette,
-                stacked = true,
+                stacked = false,
+                isActive = true,
                 onClick = { controller.onTextEditPaste() },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+            )
+        }
+    }
+}
+
+@Composable
+private fun FormatChipButton(
+    label: String,
+    palette: KeyboardPalette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxHeight(),
+        shape = RoundedCornerShape(8.dp),
+        color = palette.specialKeyBg,
+        border = BorderStroke(0.5.dp, palette.keyBorder)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = palette.keySubText,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -832,7 +1147,7 @@ private fun EditActionTile(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -840,13 +1155,13 @@ private fun EditActionTile(
                     imageVector = icon,
                     contentDescription = label,
                     tint = contentColor,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = label,
                     color = contentColor,
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
@@ -865,7 +1180,7 @@ private fun EditActionTile(
                     imageVector = icon,
                     contentDescription = label,
                     tint = contentColor,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(

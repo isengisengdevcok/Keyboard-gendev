@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gendev.keyboard.model.KeyboardLanguage
+import com.gendev.keyboard.model.SmartClipboardEngine
 import com.gendev.keyboard.model.VibrationStrength
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -59,10 +61,9 @@ fun TypingSettingsScreen(
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val userWords by viewModel.userWords.collectAsStateWithLifecycle()
     val clipboardEntries by viewModel.clipboardEntries.collectAsStateWithLifecycle()
 
-    var newWordInput by remember { mutableStateOf("") }
+    var newClipTemplate by remember { mutableStateOf("") }
     var showMicRationaleDialog by remember { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -107,8 +108,8 @@ fun TypingSettingsScreen(
         // Language Selection
         item {
             SettingsSectionCard(
-                title = "Bahasa Pengetikan",
-                subtitle = "Bahasa Indonesia sebagai bahasa utama dengan opsi pergantian cepat ke Inggris"
+                title = "Bahasa & Label Spasi",
+                subtitle = "Pilih bahasa aktif untuk label spasi dan pengenalan suara"
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -125,25 +126,12 @@ fun TypingSettingsScreen(
             }
         }
 
-        // Smart Typing & Corrections
+        // Ultra-Fast Typing Engine Settings (No Dictionary Overhead)
         item {
             SettingsSectionCard(
-                title = "Prediksi & Koreksi Pintar",
-                subtitle = "Semua pemrosesan kamus dan koreksi ejaan berjalan 100% lokal"
+                title = "Mesin Ketik Cepat (Zero-Lag)",
+                subtitle = "Dioptimalkan untuk respons sentuhan instan tanpa beban kamus berat"
             ) {
-                SettingSwitchRow(
-                    title = "Prediksi & Saran Kata",
-                    subtitle = "Tampilkan saran kata bahasa Indonesia & Inggris di suggestion bar",
-                    checked = settings.predictionsEnabled,
-                    onCheckedChange = { viewModel.setPredictionsEnabled(it) }
-                )
-                SettingSwitchRow(
-                    title = "Koreksi Ejaan Otomatis",
-                    subtitle = "Perbaiki salah ketik umum saat menekan spasi",
-                    checked = settings.autoCorrectEnabled,
-                    enabled = settings.predictionsEnabled,
-                    onCheckedChange = { viewModel.setAutoCorrectEnabled(it) }
-                )
                 SettingSwitchRow(
                     title = "Kapitalisasi Otomatis",
                     subtitle = "Huruf besar otomatis di awal kalimat baru",
@@ -162,13 +150,134 @@ fun TypingSettingsScreen(
                     checked = settings.doubleSpacePeriod,
                     onCheckedChange = { viewModel.setDoubleSpacePeriod(it) }
                 )
-                SettingSwitchRow(
-                    title = "Pelajari Kata Lokal",
-                    subtitle = "Simpan kata yang sering Anda ketik ke kamus lokal (nonaktif di kolom sandi)",
-                    checked = settings.learnUserWords,
-                    enabled = settings.predictionsEnabled,
-                    onCheckedChange = { viewModel.setLearnUserWords(it) }
+            }
+        }
+
+        // Advanced Copy & Paste / Smart Clipboard Manager
+        item {
+            SettingsSectionCard(
+                title = "Teknologi Salin & Tempel Pintar (${clipboardEntries.size})",
+                subtitle = "Deteksi otomatis kode OTP, Link, Nomor/Email, Pin template, serta Undo/Redo & Format Teks"
+            ) {
+                Text(
+                    text = "Batas Riwayat Clipboard Otomatis",
+                    style = MaterialTheme.typography.labelLarge
                 )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(10, 20, 35, 50).forEach { limit ->
+                        FilterChip(
+                            selected = settings.clipboardHistoryLimit == limit,
+                            onClick = { viewModel.setClipboardHistoryLimit(limit) },
+                            label = { Text("$limit item") }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Tambah Template Teks Cepat (Alamat, Email, Rekening, Sapaan)",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newClipTemplate,
+                        onValueChange = { newClipTemplate = it },
+                        label = { Text("Tulis template untuk ditempel 1-ketuk...") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (newClipTemplate.isNotBlank()) {
+                                viewModel.addCustomClipTemplate(newClipTemplate)
+                                newClipTemplate = ""
+                            }
+                        },
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Simpan template")
+                    }
+                }
+
+                if (clipboardEntries.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        clipboardEntries.take(12).forEach { entry ->
+                            val analysis = remember(entry.text, entry.isPinned) {
+                                SmartClipboardEngine.analyze(entry.text, entry.isPinned)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.text,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append("Kategori: ${analysis.primaryCategory.label}")
+                                                if (analysis.extractedOtp != null) {
+                                                    append(" • OTP: ${analysis.extractedOtp}")
+                                                }
+                                                if (entry.isPinned) {
+                                                    append(" • Disematkan")
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(onClick = { viewModel.toggleClipboardPin(entry) }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PushPin,
+                                            contentDescription = "Sematkan",
+                                            tint = if (entry.isPinned) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
+                                    IconButton(onClick = { viewModel.deleteClipboardEntry(entry.id) }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Hapus item"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = { viewModel.clearClipboardHistory() }) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Hapus Seluruh Riwayat Clipboard")
+                    }
+                }
             }
         }
 
@@ -176,11 +285,11 @@ fun TypingSettingsScreen(
         item {
             SettingsSectionCard(
                 title = "Getaran, Suara & Dikte",
-                subtitle = "Atur respons sentuhan saat mengetik"
+                subtitle = "Atur respons sentuhan instan saat mengetik"
             ) {
                 SettingSwitchRow(
                     title = "Getaran Saat Tombol Ditekan",
-                    subtitle = "Memberikan umpan balik haptik ringan pada setiap tombol",
+                    subtitle = "Memberikan umpan balik haptik instan tanpa jeda",
                     checked = settings.hapticEnabled,
                     onCheckedChange = { viewModel.setHapticEnabled(it) }
                 )
@@ -232,110 +341,6 @@ fun TypingSettingsScreen(
                         }
                     }
                 )
-            }
-        }
-
-        // Clipboard History Settings
-        item {
-            SettingsSectionCard(
-                title = "Manajer Clipboard Lokal",
-                subtitle = "Tersimpan ${clipboardEntries.size} item di perangkat (batas maksimal unpinned)"
-            ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(10, 20, 35, 50).forEach { limit ->
-                        FilterChip(
-                            selected = settings.clipboardHistoryLimit == limit,
-                            onClick = { viewModel.setClipboardHistoryLimit(limit) },
-                            label = { Text("$limit item") }
-                        )
-                    }
-                }
-                if (clipboardEntries.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(onClick = { viewModel.clearClipboardHistory() }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Hapus Riwayat Clipboard")
-                    }
-                }
-            }
-        }
-
-        // Personal Dictionary Manager
-        item {
-            SettingsSectionCard(
-                title = "Kamus Pribadi Lokal (${userWords.size})",
-                subtitle = "Tambahkan kata khusus atau istilah favorit untuk bahasa ${settings.primaryLanguage.displayName}"
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = newWordInput,
-                        onValueChange = { newWordInput = it },
-                        label = { Text("Kata baru...") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            if (newWordInput.isNotBlank()) {
-                                viewModel.addCustomWord(newWordInput, settings.primaryLanguage)
-                                newWordInput = ""
-                            }
-                        },
-                        modifier = Modifier.height(52.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Tambah kata")
-                    }
-                }
-
-                if (userWords.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        userWords.take(20).forEach { entry ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = entry.word,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${entry.language.uppercase()} • dipakai ${entry.frequency}x",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    IconButton(onClick = { viewModel.deleteUserWord(entry.id) }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "Hapus kata ${entry.word}"
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

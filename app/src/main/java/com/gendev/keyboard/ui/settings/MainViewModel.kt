@@ -287,6 +287,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _snackbarMessage.value = "Riwayat clipboard dihapus"
     }
 
+    fun addCustomClipTemplate(text: String) = viewModelScope.launch {
+        val clean = text.trim()
+        if (clean.isNotEmpty()) {
+            clipboardRepository.saveClip(clean, settings.value.clipboardHistoryLimit)
+            previewController.onSystemClipboardChanged(clean)
+            _snackbarMessage.value = "Template disimpan ke Clipboard Pintar"
+        }
+    }
+
+    fun toggleClipboardPin(entry: ClipboardEntry) = viewModelScope.launch {
+        clipboardRepository.togglePin(entry)
+    }
+
+    fun deleteClipboardEntry(id: Long) = viewModelScope.launch {
+        clipboardRepository.deleteEntry(id)
+    }
+
     fun resetAllSettings() = viewModelScope.launch {
         settingsRepository.resetToDefaults()
         _snackbarMessage.value = "Pengaturan dikembalikan ke bawaan"

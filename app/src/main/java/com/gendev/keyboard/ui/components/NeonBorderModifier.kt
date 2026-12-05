@@ -45,11 +45,32 @@ data class NeonBorderConfig(
 
 val LocalNeonBorderConfig = compositionLocalOf { NeonBorderConfig() }
 
+private class CachedSweepShader(val argbColors: IntArray) {
+    val matrix = Matrix()
+    var lastCx = -1f
+    var lastCy = -1f
+    var shader: SweepGradient? = null
+    var brush: ShaderBrush? = null
+
+    fun resolveBrush(cx: Float, cy: Float, angle: Float): ShaderBrush {
+        var currentShader = shader
+        if (currentShader == null || cx != lastCx || cy != lastCy) {
+            lastCx = cx
+            lastCy = cy
+            currentShader = SweepGradient(cx, cy, argbColors, null)
+            shader = currentShader
+            brush = ShaderBrush(currentShader)
+        }
+        matrix.reset()
+        matrix.setRotate(angle, cx, cy)
+        currentShader.setLocalMatrix(matrix)
+        return brush!!
+    }
+}
+
 /**
  * Full-screen adaptive neon edge frame hugging the exact outer border of the application window.
- * Automatically adapts to each device's physical rounded display corners on Android 12+ (API 31+)
- * and gracefully falls back on older versions or split-screen mode.
- * The border path stays 100% stationary while only the SweepGradient shader rotates smoothly.
+ * Uses a zero-allocation cached SweepGradient shader so 60fps animation causes zero GC pauses.
  */
 @Composable
 fun AppOuterNeonFrame(
@@ -62,10 +83,10 @@ fun AppOuterNeonFrame(
     if (!enabled) return
 
     val view = LocalView.current
-    val argbColors = remember(style) {
-        style.colorHexes.map { Color(it).toArgb() }.toIntArray()
+    val cachedShader = remember(style) {
+        val colors = style.colorHexes.map { Color(it).toArgb() }.toIntArray()
+        CachedSweepShader(colors)
     }
-    val shaderMatrix = remember { Matrix() }
     val borderPath = remember { Path() }
 
     val infiniteTransition = rememberInfiniteTransition(label = "appOuterNeonTransition")
@@ -87,37 +108,22 @@ fun AppOuterNeonFrame(
 
         val cx = size.width / 2f
         val cy = size.height / 2f
-        val shader = SweepGradient(cx, cy, argbColors, null)
-        shaderMatrix.reset()
-        shaderMatrix.setRotate(angle, cx, cy)
-        shader.setLocalMatrix(shaderMatrix)
-        val rotatingBrush = ShaderBrush(shader)
+        val rotatingBrush = cachedShader.resolveBrush(cx, cy, angle)
 
         val corePx = strokeWidth.toPx()
-        val midPx = (strokeWidth * 2.0f).toPx()
-        val haloPx = (strokeWidth * 3.4f).toPx()
+        val haloPx = (strokeWidth * 2.8f).toPx()
 
-        // 1. Soft wide ambient glow hugging the outer screen edge
+        // 1. Soft ambient glow hugging the outer screen edge
         drawStationaryPerimeter(
             path = borderPath,
             inset = haloPx / 2f,
             tl = tl, tr = tr, br = br, bl = bl,
             brush = rotatingBrush,
             strokePx = haloPx,
-            alpha = 0.22f
+            alpha = 0.28f
         )
 
-        // 2. Medium neon aura
-        drawStationaryPerimeter(
-            path = borderPath,
-            inset = midPx / 2f,
-            tl = tl, tr = tr, br = br, bl = bl,
-            brush = rotatingBrush,
-            strokePx = midPx,
-            alpha = 0.45f
-        )
-
-        // 3. Crisp bright neon core right along the outer border
+        // 2. Crisp bright neon core right along the outer border
         drawStationaryPerimeter(
             path = borderPath,
             inset = corePx / 2f,
@@ -201,7 +207,7 @@ private fun resolveDisplayCornerRadii(
 /**
  * Draws a smooth, continuously travelling multicolor neon light around the stationary
  * rounded rectangular perimeter of a specific box (e.g. keyboard container / preview frame).
- * Only the gradient shader rotates — the rectangle itself never rotates or tilts.
+ * Uses a zero-allocation cached SweepGradient shader.
  */
 fun Modifier.animatedNeonBorder(
     enabled: Boolean,
@@ -213,10 +219,10 @@ fun Modifier.animatedNeonBorder(
 ): Modifier = composed {
     if (!enabled) return@composed this
 
-    val argbColors = remember(style) {
-        style.colorHexes.map { Color(it).toArgb() }.toIntArray()
+    val cachedShader = remember(style) {
+        val colors = style.colorHexes.map { Color(it).toArgb() }.toIntArray()
+        CachedSweepShader(colors)
     }
-    val shaderMatrix = remember { Matrix() }
 
     val infiniteTransition = rememberInfiniteTransition(label = "neonBorderTransition")
     val angle by infiniteTransition.animateFloat(
@@ -236,17 +242,12 @@ fun Modifier.animatedNeonBorder(
 
         val cx = size.width / 2f
         val cy = size.height / 2f
-        val shader = SweepGradient(cx, cy, argbColors, null)
-        shaderMatrix.reset()
-        shaderMatrix.setRotate(angle, cx, cy)
-        shader.setLocalMatrix(shaderMatrix)
-        val rotatingBrush = ShaderBrush(shader)
+        val rotatingBrush = cachedShader.resolveBrush(cx, cy, angle)
 
         val coreStrokePx = strokeWidth.toPx()
-        val haloStrokePx = (strokeWidth * 2.8f).toPx()
+        val haloStrokePx = (strokeWidth * 2.6f).toPx()
         val radiusPx = cornerRadius.toPx()
 
-        // Soft glowing halo hugging the stationary edge
         val haloInset = haloStrokePx / 2f
         val haloSize = Size(
             width = (size.width - haloStrokePx).coerceAtLeast(0f),
@@ -262,7 +263,6 @@ fun Modifier.animatedNeonBorder(
             alpha = glowAlpha
         )
 
-        // Crisp luminous neon core along the exact stationary rounded border
         val coreInset = coreStrokePx / 2f
         val coreSize = Size(
             width = (size.width - coreStrokePx).coerceAtLeast(0f),
@@ -280,9 +280,6 @@ fun Modifier.animatedNeonBorder(
     }
 }
 
-/**
- * Convenience overload that reads the active [NeonBorderConfig] from [LocalNeonBorderConfig].
- */
 fun Modifier.appCardNeonBorder(
     cornerRadius: Dp = 18.dp,
     strokeWidth: Dp = 2.2.dp

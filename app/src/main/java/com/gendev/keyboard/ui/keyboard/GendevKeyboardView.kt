@@ -130,12 +130,15 @@ fun GendevKeyboardView(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val isCompactWidth = maxWidth < 340.dp || settings.oneHandedMode != OneHandedMode.OFF
 
+            val latestClip = uiState.recentSystemClip ?: clipboardEntries.firstOrNull()?.text
+
             Column(modifier = Modifier.fillMaxWidth()) {
                 SuggestionAndToolbarStrip(
                     uiState = uiState,
                     oneHandedMode = settings.oneHandedMode,
                     palette = palette,
-                    controller = controller
+                    controller = controller,
+                    latestClipText = latestClip
                 )
 
                 AnimatedVisibility(visible = showQuickPunctuation) {
@@ -167,6 +170,11 @@ fun GendevKeyboardView(
                             panelHeight = panelHeight,
                             palette = palette,
                             onPasteEntry = { controller.onClipboardItemSelected(it) },
+                            onPasteRawText = {
+                                controller.onPasteQuickClip(it)
+                                controller.onTogglePanel(KeyboardPanel.CLIPBOARD)
+                            },
+                            onCopyCurrentField = { controller.onTextEditCopy() },
                             onTogglePin = { controller.onToggleClipboardPin(it) },
                             onDeleteEntry = { controller.onDeleteClipboardItem(it) },
                             onClearUnpinned = { controller.onClearUnpinnedClipboard() },
